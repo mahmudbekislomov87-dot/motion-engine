@@ -662,7 +662,6 @@ mod tests {
                     mask: None,
                     blur_radius: 0.0,
                     glow_radius: 0.0,
-                    glow_radius: 0.0,
                     animation: TransformAnimation {
                         x: ScalarTrack {
                             keyframes: vec![
@@ -784,6 +783,7 @@ mod tests {
             motion_path: None,
             mask: None,
             blur_radius: 0.0,
+                    glow_radius: 0.0,
         }));
         assert_eq!(project.validate(), Ok(()));
     }
@@ -810,6 +810,7 @@ mod tests {
             motion_path: None,
             mask: None,
             blur_radius: 0.0,
+                    glow_radius: 0.0,
         }));
         assert_eq!(project.validate(), Err(ProjectError::InvalidGradientAngle));
     }
