@@ -132,6 +132,21 @@ def _validate_project(project: Any) -> None:
         if blend_mode not in BLEND_MODES:
             raise ValueError(f"{prefix}.blend_mode must be one of: {', '.join(sorted(BLEND_MODES))}.")
 
+        mask = layer.get("mask")
+        if mask is not None:
+            if not isinstance(mask, dict):
+                raise ValueError(f"{prefix}.mask must be an object.")
+            if mask.get("shape") not in {"rectangle", "ellipse"}:
+                raise ValueError(f"{prefix}.mask.shape must be rectangle or ellipse.")
+            for coordinate in ("x", "y"):
+                _finite_number(mask.get(coordinate), f"{prefix}.mask.{coordinate}")
+            for dimension in ("width", "height"):
+                value = _finite_number(mask.get(dimension), f"{prefix}.mask.{dimension}")
+                if value <= 0:
+                    raise ValueError(f"{prefix}.mask.{dimension} must be greater than zero.")
+            if not isinstance(mask.get("inverted", False), bool):
+                raise ValueError(f"{prefix}.mask.inverted must be a boolean.")
+
         fill = layer.get("fill")
         if not isinstance(fill, dict):
             raise ValueError(f"{prefix}.fill must be an RGBA object.")
@@ -306,13 +321,14 @@ def engine_capabilities() -> dict[str, list[str]]:
             "add rectangle and ellipse layers",
             "set and clear cubic Bezier motion paths",
             "set normal, multiply, screen, add, and overlay layer blending",
+            "set and clear rectangle or ellipse alpha masks on layers",
             "apply and clear linear gradients on shape layers",
             "set and replace transform-channel keyframes",
             "update static layer transforms",
             "remove layers by unique ID",
             "reorder layers in the composition stack",
             "render a single PNG preview frame",
-            "validate schema, timing, colors, transforms, and unique layer IDs",
+            "validate schema, timing, colors, transforms, masks, and unique layer IDs",
             "text and shape layers",
             "2D position, scale, rotation, and opacity",
             "linear and eased keyframe interpolation",
@@ -324,7 +340,7 @@ def engine_capabilities() -> dict[str, list[str]]:
             "interactive timeline preview",
             "reorder layers",
             "3D scenes and cameras",
-            "VFX, masks, and advanced compositing",
+            "track mattes, feathered masks, and advanced compositing",
             "audio tracks and audio mixing",
             "GPU rendering",
         ],
@@ -502,6 +518,63 @@ def set_blend_mode(
     layer["blend_mode"] = blend_mode
     _write_project(path, project)
     return {"status": "success", "layer_id": layer_id, "blend_mode": blend_mode}
+
+
+@mcp.tool()
+def set_alpha_mask(
+    project_path: str,
+    layer_id: str,
+    mask_shape: str,
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    inverted: bool = False,
+) -> dict[str, Any]:
+    """Set a rectangle or ellipse alpha mask in layer-local coordinates.
+
+    Pixels inside the mask are visible; set inverted=true to keep pixels
+    outside the mask. The mask follows the layer's transform and animation.
+    """
+    if mask_shape not in {"rectangle", "ellipse"}:
+        raise ValueError("mask_shape must be rectangle or ellipse.")
+    if not isinstance(inverted, bool):
+        raise ValueError("inverted must be a boolean.")
+    mask = {
+        "shape": mask_shape,
+        "x": _finite_number(x, "x"),
+        "y": _finite_number(y, "y"),
+        "width": _finite_number(width, "width"),
+        "height": _finite_number(height, "height"),
+        "inverted": inverted,
+    }
+    if mask["width"] <= 0 or mask["height"] <= 0:
+        raise ValueError("mask width and height must be greater than zero.")
+    path, project = _read_project(project_path)
+    layer = next(
+        (item for item in project["composition"]["layers"] if item["id"] == layer_id),
+        None,
+    )
+    if layer is None:
+        raise ValueError(f"Layer not found: {layer_id}")
+    layer["mask"] = mask
+    _write_project(path, project)
+    return {"status": "success", "layer_id": layer_id, "mask": mask}
+
+
+@mcp.tool()
+def clear_alpha_mask(project_path: str, layer_id: str) -> dict[str, str]:
+    """Remove the alpha mask from a text or shape layer."""
+    path, project = _read_project(project_path)
+    layer = next(
+        (item for item in project["composition"]["layers"] if item["id"] == layer_id),
+        None,
+    )
+    if layer is None:
+        raise ValueError(f"Layer not found: {layer_id}")
+    layer.pop("mask", None)
+    _write_project(path, project)
+    return {"status": "success", "layer_id": layer_id, "mask": "cleared"}
 
 
 @mcp.tool()
