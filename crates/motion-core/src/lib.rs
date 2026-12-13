@@ -42,6 +42,8 @@ pub struct TextLayer {
     pub transform: Transform,
     #[serde(default)]
     pub animation: TransformAnimation,
+    #[serde(default)]
+    pub blend_mode: BlendMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motion_path: Option<BezierMotionPath>,
 }
@@ -60,6 +62,8 @@ pub struct ShapeLayer {
     pub transform: Transform,
     #[serde(default)]
     pub animation: TransformAnimation,
+    #[serde(default)]
+    pub blend_mode: BlendMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motion_path: Option<BezierMotionPath>,
 }
@@ -70,6 +74,17 @@ pub struct LinearGradient {
     pub end: Color,
     /// Direction in degrees: 0 is left-to-right, 90 is top-to-bottom.
     pub angle_degrees: f64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BlendMode {
+    #[default]
+    Normal,
+    Multiply,
+    Screen,
+    Add,
+    Overlay,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -561,6 +576,7 @@ mod tests {
                     start_seconds: 0.0,
                     end_seconds: 5.0,
                     transform: Transform { x: 100.0, y: 540.0, ..Transform::default() },
+                    blend_mode: BlendMode::Normal,
                     motion_path: None,
                     animation: TransformAnimation {
                         x: ScalarTrack {
@@ -679,6 +695,7 @@ mod tests {
             end_seconds: 5.0,
             transform: Transform::default(),
             animation: TransformAnimation::default(),
+            blend_mode: BlendMode::Normal,
             motion_path: None,
         }));
         assert_eq!(project.validate(), Ok(()));
