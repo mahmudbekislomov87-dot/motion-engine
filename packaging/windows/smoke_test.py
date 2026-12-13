@@ -45,7 +45,39 @@ async def main() -> None:
                         "Frozen MCP server is missing expected tools: "
                         + ", ".join(missing)
                     )
-                print(f"MCP smoke test passed: {len(names)} tools discovered.")
+                status = await session.call_tool("engine_status", {})
+                if status.isError:
+                    raise SystemExit("engine_status tool call failed.")
+                capabilities = await session.call_tool("engine_capabilities", {})
+                if capabilities.isError:
+                    raise SystemExit("engine_capabilities tool call failed.")
+
+                created = await session.call_tool(
+                    "create_project",
+                    {
+                        "project_path": "smoke-test.json",
+                        "name": "Windows package smoke test",
+                        "width": 640,
+                        "height": 360,
+                        "fps": 30,
+                        "duration_seconds": 2,
+                    },
+                )
+                if created.isError:
+                    raise SystemExit("create_project tool call failed.")
+
+                validated = await session.call_tool(
+                    "validate_project",
+                    {"project_path": "smoke-test.json"},
+                )
+                if validated.isError:
+                    raise SystemExit("validate_project tool call failed.")
+
+                print(
+                    "MCP smoke test passed: "
+                    f"{len(names)} tools discovered; status, capabilities, "
+                    "project creation, and validation calls succeeded."
+                )
 
 
 if __name__ == "__main__":
