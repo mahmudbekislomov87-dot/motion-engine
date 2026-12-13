@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::State;
 
-#[derive(serde::Serialize, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 struct RenderJobSnapshot {
     id: String, status: String, stage: String, progress: f64,
     current: u64, total: u64, output_path: String, message: String,
@@ -452,6 +452,22 @@ fn start_render_job(
 }
 
 #[tauri::command]
+fn inspect_render_recovery(output_path: String) -> Result<Option<RenderJobSnapshot>, String> {
+    let manifest = PathBuf::from(format!("{}.motionjob.json", output_path));
+    if !manifest.is_file() { return Ok(None); }
+    let bytes = fs::read(&manifest).map_err(|error| format!("Could not read previous render record: {error}"))?;
+    let mut snapshot: RenderJobSnapshot = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("Previous render record is invalid: {error}"))?;
+    if snapshot.status == "queued" || snapshot.status == "running" {
+        snapshot.status = "interrupted".into();
+        snapshot.stage = "interrupted".into();
+        snapshot.message = "The previous render was interrupted. Temporary frames cannot be resumed; a new export will start from frame 1.".into();
+        persist_render_job(&snapshot);
+    }
+    Ok(Some(snapshot))
+}
+
+#[tauri::command]
 fn render_job_status(manager: State<'_, Arc<Mutex<RenderJobManager>>>) -> Result<Option<RenderJobSnapshot>, String> {
     Ok(manager.lock().map_err(|_| "Render queue is unavailable.".to_string())?.snapshot.clone())
 }
@@ -544,6 +560,7 @@ fn main() {
             prefetch_preview_video_frames,
             start_render_job,
             render_job_status,
+            inspect_render_recovery,
             cancel_render_job
         ])
         .run(tauri::generate_context!())
