@@ -1,7 +1,7 @@
-//! Motion Engine's provider-independent scene and animation foundation.
+//! Motion Engine's provider-independent 2D scene and animation foundation.
 //!
-//! This crate currently defines and validates project data. Rendering,
-//! compositing, effects, and GPU execution will be added in later milestones.
+//! The core stores portable project data and evaluates keyframes. Rendering is
+//! deliberately kept separate so the same project can use different backends.
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -26,17 +26,212 @@ pub struct Composition {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Layer {
     Text(TextLayer),
+    Shape(ShapeLayer),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TextLayer {
     pub id: String,
     pub text: String,
-    pub x: f64,
-    pub y: f64,
+    pub font_family: String,
     pub font_size: f64,
+    pub fill: Color,
     pub start_seconds: f64,
     pub end_seconds: f64,
+    pub transform: Transform,
+    #[serde(default)]
+    pub animation: TransformAnimation,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ShapeLayer {
+    pub id: String,
+    pub shape: ShapeKind,
+    pub width: f64,
+    pub height: f64,
+    pub fill: Color,
+    pub start_seconds: f64,
+    pub end_seconds: f64,
+    pub transform: Transform,
+    #[serde(default)]
+    pub animation: TransformAnimation,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum ShapeKind {
+    Rectangle,
+    Ellipse,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct Color {
+    pub r: f64,
+    pub g: f64,
+    pub b: f64,
+    pub a: f64,
+}
+
+impl Default for Color {
+    fn default() -> Self {
+        Self { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+    }
+}
+
+/// Static transform values. Position is measured in composition pixels.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct Transform {
+    pub x: f64,
+    pub y: f64,
+    pub scale_x: f64,
+    pub scale_y: f64,
+    pub rotation_degrees: f64,
+    /// Opacity is normalized to the inclusive range 0.0..=1.0.
+    pub opacity: f64,
+}
+
+impl Default for Transform {
+    fn default() -> Self {
+        Self {
+            x: 0.0,
+            y: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            rotation_degrees: 0.0,
+            opacity: 1.0,
+        }
+    }
+}
+
+/// Interpolation used from this keyframe to the next keyframe.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Easing {
+    #[default]
+    Linear,
+    EaseIn,
+    EaseOut,
+    EaseInOut,
+}
+
+impl Easing {
+    fn apply(self, t: f64) -> f64 {
+        let t = t.clamp(0.0, 1.0);
+        match self {
+            Self::Linear => t,
+            Self::EaseIn => t * t,
+            Self::EaseOut => 1.0 - (1.0 - t) * (1.0 - t),
+            Self::EaseInOut => {
+                if t < 0.5 { 2.0 * t * t }
+                else { 1.0 - (-2.0 * t + 2.0).powi(2) / 2.0 }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Keyframe {
+    pub time_seconds: f64,
+    pub value: f64,
+    #[serde(default)]
+    pub easing: Easing,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct ScalarTrack {
+    pub keyframes: Vec<Keyframe>,
+}
+
+impl ScalarTrack {
+    /// Evaluate this track at a timeline time. Values outside the keyframe
+    /// range hold the nearest endpoint; an empty track returns the base value.
+    pub fn evaluate(&self, time_seconds: f64, base_value: f64) -> f64 {
+        match self.keyframes.as_slice() {
+            [] => base_value,
+            [only] => only.value,
+            frames if time_seconds <= frames[0].time_seconds => frames[0].value,
+            frames if time_seconds >= frames[frames.len() - 1].time_seconds => {
+                frames[frames.len() - 1].value
+            }
+            frames => {
+                let right_index = frames
+                    .partition_point(|frame| frame.time_seconds < time_seconds);
+                let left = &frames[right_index - 1];
+                let right = &frames[right_index];
+                let span = right.time_seconds - left.time_seconds;
+                let raw_t = (time_seconds - left.time_seconds) / span;
+                let t = left.easing.apply(raw_t);
+                left.value + (right.value - left.value) * t
+            }
+        }
+    }
+
+    fn validate(&self, duration_seconds: f64) -> Result<(), ProjectError> {
+        let mut previous_time = None;
+        for frame in &self.keyframes {
+            if !frame.time_seconds.is_finite()
+                || !frame.value.is_finite()
+                || frame.time_seconds < 0.0
+                || frame.time_seconds > duration_seconds
+            {
+                return Err(ProjectError::InvalidKeyframe);
+            }
+            if let Some(previous) = previous_time {
+                if frame.time_seconds <= previous {
+                    return Err(ProjectError::KeyframesNotStrictlyIncreasing);
+                }
+            }
+            previous_time = Some(frame.time_seconds);
+        }
+        Ok(())
+    }
+}
+
+/// Independent animated tracks for each 2D transform channel.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct TransformAnimation {
+    #[serde(default)]
+    pub x: ScalarTrack,
+    #[serde(default)]
+    pub y: ScalarTrack,
+    #[serde(default)]
+    pub scale_x: ScalarTrack,
+    #[serde(default)]
+    pub scale_y: ScalarTrack,
+    #[serde(default)]
+    pub rotation_degrees: ScalarTrack,
+    #[serde(default)]
+    pub opacity: ScalarTrack,
+}
+
+impl TransformAnimation {
+    pub fn evaluate(&self, time_seconds: f64, base: Transform) -> Transform {
+        Transform {
+            x: self.x.evaluate(time_seconds, base.x),
+            y: self.y.evaluate(time_seconds, base.y),
+            scale_x: self.scale_x.evaluate(time_seconds, base.scale_x),
+            scale_y: self.scale_y.evaluate(time_seconds, base.scale_y),
+            rotation_degrees: self.rotation_degrees.evaluate(
+                time_seconds, base.rotation_degrees,
+            ),
+            opacity: self.opacity.evaluate(time_seconds, base.opacity).clamp(0.0, 1.0),
+        }
+    }
+
+    fn validate(&self, duration_seconds: f64) -> Result<(), ProjectError> {
+        self.x.validate(duration_seconds)?;
+        self.y.validate(duration_seconds)?;
+        self.scale_x.validate(duration_seconds)?;
+        self.scale_y.validate(duration_seconds)?;
+        self.rotation_degrees.validate(duration_seconds)?;
+        self.opacity.validate(duration_seconds)?;
+        for frame in &self.opacity.keyframes {
+            if !(0.0..=1.0).contains(&frame.value) {
+                return Err(ProjectError::InvalidOpacity);
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Error, PartialEq)]
@@ -51,14 +246,23 @@ pub enum ProjectError {
     EmptyLayerId,
     #[error("layer time range must be within the composition duration")]
     InvalidLayerTiming,
-    #[error("text layer font_size must be greater than zero")]
+    #[error("text font size must be finite and greater than zero")]
     InvalidFontSize,
+    #[error("shape width and height must be finite and greater than zero")]
+    InvalidShapeSize,
+    #[error("color channels must be within 0.0..=1.0")]
+    InvalidColor,
+    #[error("keyframe time and value must be finite and time must be in the composition")]
+    InvalidKeyframe,
+    #[error("keyframe times must be strictly increasing")]
+    KeyframesNotStrictlyIncreasing,
+    #[error("opacity keyframes must be within 0.0..=1.0")]
+    InvalidOpacity,
 }
 
 impl Project {
     pub fn validate(&self) -> Result<(), ProjectError> {
         let comp = &self.composition;
-
         if comp.width == 0 || comp.height == 0 {
             return Err(ProjectError::InvalidDimensions);
         }
@@ -72,26 +276,76 @@ impl Project {
         for layer in &comp.layers {
             match layer {
                 Layer::Text(text) => {
-                    if text.id.trim().is_empty() {
-                        return Err(ProjectError::EmptyLayerId);
-                    }
+                    validate_common(
+                        &text.id, &text.start_seconds, &text.end_seconds,
+                        comp.duration_seconds, &text.fill,
+                    )?;
                     if !text.font_size.is_finite() || text.font_size <= 0.0 {
                         return Err(ProjectError::InvalidFontSize);
                     }
-                    if !text.start_seconds.is_finite()
-                        || !text.end_seconds.is_finite()
-                        || text.start_seconds < 0.0
-                        || text.end_seconds <= text.start_seconds
-                        || text.end_seconds > comp.duration_seconds
+                    text.animation.validate(comp.duration_seconds)?;
+                }
+                Layer::Shape(shape) => {
+                    validate_common(
+                        &shape.id, &shape.start_seconds, &shape.end_seconds,
+                        comp.duration_seconds, &shape.fill,
+                    )?;
+                    if !shape.width.is_finite() || !shape.height.is_finite()
+                        || shape.width <= 0.0 || shape.height <= 0.0
                     {
-                        return Err(ProjectError::InvalidLayerTiming);
+                        return Err(ProjectError::InvalidShapeSize);
                     }
+                    shape.animation.validate(comp.duration_seconds)?;
                 }
             }
         }
-
         Ok(())
     }
+
+    /// Return the evaluated transform for a layer at a given composition time.
+    /// A layer outside its active interval still has a calculable transform;
+    /// renderers should use its start/end interval to decide visibility.
+    pub fn evaluate_layer_transform(
+        &self,
+        layer_id: &str,
+        time_seconds: f64,
+    ) -> Option<Transform> {
+        self.composition.layers.iter().find_map(|layer| match layer {
+            Layer::Text(layer) if layer.id == layer_id => {
+                Some(layer.animation.evaluate(time_seconds, layer.transform))
+            }
+            Layer::Shape(layer) if layer.id == layer_id => {
+                Some(layer.animation.evaluate(time_seconds, layer.transform))
+            }
+            _ => None,
+        })
+    }
+}
+
+fn validate_common(
+    id: &str,
+    start_seconds: &f64,
+    end_seconds: &f64,
+    duration_seconds: f64,
+    fill: &Color,
+) -> Result<(), ProjectError> {
+    if id.trim().is_empty() {
+        return Err(ProjectError::EmptyLayerId);
+    }
+    if !start_seconds.is_finite()
+        || !end_seconds.is_finite()
+        || *start_seconds < 0.0
+        || *end_seconds <= *start_seconds
+        || *end_seconds > duration_seconds
+    {
+        return Err(ProjectError::InvalidLayerTiming);
+    }
+    for channel in [fill.r, fill.g, fill.b, fill.a] {
+        if !channel.is_finite() || !(0.0..=1.0).contains(&channel) {
+            return Err(ProjectError::InvalidColor);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -100,7 +354,7 @@ mod tests {
 
     fn sample_project() -> Project {
         Project {
-            schema_version: "0.1".into(),
+            schema_version: "0.2".into(),
             name: "First Motion".into(),
             composition: Composition {
                 width: 1920,
@@ -110,18 +364,29 @@ mod tests {
                 layers: vec![Layer::Text(TextLayer {
                     id: "title-1".into(),
                     text: "Hello Motion Engine".into(),
-                    x: 960.0,
-                    y: 540.0,
+                    font_family: "Arial".into(),
                     font_size: 72.0,
+                    fill: Color::default(),
                     start_seconds: 0.0,
                     end_seconds: 5.0,
+                    transform: Transform { x: 100.0, y: 540.0, ..Transform::default() },
+                    animation: TransformAnimation {
+                        x: ScalarTrack {
+                            keyframes: vec![
+                                Keyframe { time_seconds: 0.0, value: 100.0, easing: Easing::EaseOut },
+                                Keyframe { time_seconds: 2.0, value: 960.0, easing: Easing::Linear },
+                            ],
+                            ..ScalarTrack::default()
+                        },
+                        ..TransformAnimation::default()
+                    },
                 })],
             },
         }
     }
 
     #[test]
-    fn accepts_a_valid_project() {
+    fn accepts_valid_project() {
         assert_eq!(sample_project().validate(), Ok(()));
     }
 
@@ -130,5 +395,71 @@ mod tests {
         let mut project = sample_project();
         project.composition.width = 0;
         assert_eq!(project.validate(), Err(ProjectError::InvalidDimensions));
+    }
+
+    #[test]
+    fn interpolates_linear_keyframes() {
+        let track = ScalarTrack {
+            keyframes: vec![
+                Keyframe { time_seconds: 0.0, value: 0.0, easing: Easing::Linear },
+                Keyframe { time_seconds: 2.0, value: 100.0, easing: Easing::Linear },
+            ],
+        };
+        assert!((track.evaluate(1.0, 999.0) - 50.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn applies_ease_in_interpolation() {
+        let track = ScalarTrack {
+            keyframes: vec![
+                Keyframe { time_seconds: 0.0, value: 0.0, easing: Easing::EaseIn },
+                Keyframe { time_seconds: 2.0, value: 100.0, easing: Easing::Linear },
+            ],
+        };
+        assert!((track.evaluate(1.0, 0.0) - 25.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn holds_endpoint_values_outside_keyframe_range() {
+        let track = ScalarTrack {
+            keyframes: vec![
+                Keyframe { time_seconds: 1.0, value: 10.0, easing: Easing::Linear },
+                Keyframe { time_seconds: 3.0, value: 30.0, easing: Easing::Linear },
+            ],
+        };
+        assert_eq!(track.evaluate(0.0, 0.0), 10.0);
+        assert_eq!(track.evaluate(4.0, 0.0), 30.0);
+    }
+
+    #[test]
+    fn rejects_unsorted_or_duplicate_keyframes() {
+        let mut project = sample_project();
+        if let Layer::Text(layer) = &mut project.composition.layers[0] {
+            layer.animation.x.keyframes.push(Keyframe {
+                time_seconds: 1.0,
+                value: 500.0,
+                easing: Easing::Linear,
+            });
+        }
+        assert_eq!(
+            project.validate(),
+            Err(ProjectError::KeyframesNotStrictlyIncreasing)
+        );
+    }
+
+    #[test]
+    fn evaluates_layer_transform() {
+        let project = sample_project();
+        let transform = project.evaluate_layer_transform("title-1", 1.0).unwrap();
+        assert!((transform.x - 745.0).abs() < 1e-9);
+        assert_eq!(transform.opacity, 1.0);
+    }
+
+    #[test]
+    fn serializes_project_as_json() {
+        let project = sample_project();
+        let json = serde_json::to_string_pretty(&project).unwrap();
+        let decoded: Project = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, project);
     }
 }
