@@ -26,7 +26,7 @@
 - [x] Sample frames at composition FPS
 - [x] Export MP4 through local FFmpeg CLI
 - [x] Add a single-frame PNG preview command
-- [ ] Add render progress and structured error reporting
+- [x] Add frame-based render progress and structured error reporting
 - [ ] Expand renderer tests for edge cases and visual correctness
 
 ## Milestone 3 — Agent control
@@ -77,7 +77,8 @@
 - [x] Add sequential frame-by-frame preview playback and a bounded in-memory frame cache
 - [x] Add three-frame batched FFmpeg image2pipe prefetch for sequential video preview
 - [ ] Keep FFmpeg decoder processes alive across batches and add real-time playback/render caching
-- [ ] Add render queue progress, cancellation, and recovery
+- [x] Add single-job render queue with frame progress, cancellation between frames, and FFmpeg process termination
+- [x] Persist render job manifests and detect interrupted exports; restart from frame 1 (mid-render resume is not yet supported)
 - [ ] Add multi-provider AI manager with explicit approval and spending limits
 
 Cloud rendering remains optional; the desktop application should remain usable locally without an AI provider.
