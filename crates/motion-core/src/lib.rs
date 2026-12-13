@@ -864,7 +864,7 @@ mod tests {
         }));
         assert_eq!(project.validate(), Err(ProjectError::InvalidImageSource));
         if let Some(Layer::Image(image)) = project.composition.layers.last_mut() {
-            image.source = r"..\\outside.png".into();
+            image.source = r"..\outside.png".into();
         }
         assert_eq!(project.validate(), Err(ProjectError::InvalidImageSource));
     }
