@@ -623,6 +623,7 @@ mod tests {
         assert!(!request.url.contains("secret-token"));
         assert!(request.headers.iter().any(|(name, value)| name == "x-goog-api-key" && value == "secret-token"));
         assert_eq!(request.body["contents"][0]["parts"][0]["text"], "Make a title animation");
+        assert_eq!(request.body["generationConfig"]["maxOutputTokens"], 2048);
     }
 
     #[test]
@@ -631,6 +632,7 @@ mod tests {
         anthropic.kind = ProviderKind::Anthropic;
         let request = build_provider_http_request(&anthropic, "claude-model", "Hello", "key").unwrap();
         assert_eq!(request.url, "https://api.anthropic.com/v1/messages");
+        assert_eq!(request.body["max_tokens"], 2048);
         assert!(request.headers.iter().any(|(name, value)| name == "anthropic-version" && value == "2023-06-01"));
 
         let mut compatible = provider("custom", 1, model("custom-model", vec![AiCapability::Text], 0, 0));
@@ -638,6 +640,7 @@ mod tests {
         compatible.endpoint = Some("https://example.test/v1".into());
         let request = build_provider_http_request(&compatible, "custom-model", "Hello", "key").unwrap();
         assert_eq!(request.url, "https://example.test/v1/chat/completions");
+        assert_eq!(request.body["max_tokens"], 2048);
         assert!(request.headers.iter().any(|(name, value)| name == "authorization" && value == "Bearer key"));
     }
 
