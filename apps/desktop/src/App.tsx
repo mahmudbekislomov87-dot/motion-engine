@@ -206,8 +206,8 @@ function App() {
       const fullPrompt = `You are the AI Director inside Motion Engine, a professional motion-design studio. Help the user plan work with precise, editable, practical steps. Do not claim to have changed the project: this request is advisory only.\n\nCurrent project context:\n${JSON.stringify(context)}\n\nUser request:\n${userPrompt}`;
       const request: AiRouteRequest = {
         task: "text_planning",
-        input_tokens: Math.max(1, Math.ceil(fullPrompt.length / 4)),
-        expected_output_tokens: 1200,
+        input_tokens: Math.max(1, fullPrompt.length),
+        expected_output_tokens: 2048,
       };
       const result = await invoke<AiTextTaskResult>("execute_ai_text_task", { request, prompt: fullPrompt });
       setAiResponse(result);
