@@ -31,6 +31,7 @@ pub enum Layer {
     Shape(ShapeLayer),
     Image(ImageLayer),
     Video(VideoLayer),
+    Audio(AudioLayer),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -128,6 +129,27 @@ pub struct VideoLayer {
 }
 
 fn default_playback_rate() -> f64 { 1.0 }
+
+/// An audio clip mixed into the final composition.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AudioLayer {
+    pub id: String,
+    pub source: String,
+    pub start_seconds: f64,
+    pub end_seconds: f64,
+    #[serde(default)]
+    pub source_in_seconds: f64,
+    #[serde(default = "default_audio_volume")]
+    pub volume: f64,
+    #[serde(default = "default_playback_rate")]
+    pub playback_rate: f64,
+    #[serde(default)]
+    pub fade_in_seconds: f64,
+    #[serde(default)]
+    pub fade_out_seconds: f64,
+}
+
+fn default_audio_volume() -> f64 { 1.0 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct LinearGradient {
@@ -591,6 +613,10 @@ pub enum ProjectError {
     InvalidVideoSource,
     #[error("video playback rate and source offset are invalid")]
     InvalidVideoTiming,
+    #[error("audio source must be a safe project-relative path")]
+    InvalidAudioSource,
+    #[error("audio clip volume, timing, or fade settings are invalid")]
+    InvalidAudioSettings,
 }
 
 impl Project {
@@ -617,6 +643,7 @@ impl Project {
                 Layer::Shape(shape) => &shape.id,
                 Layer::Image(image) => &image.id,
                 Layer::Video(video) => &video.id,
+                Layer::Audio(audio) => &audio.id,
             };
             if !layer_ids.insert(layer_id.as_str()) {
                 return Err(ProjectError::DuplicateLayerId);
@@ -683,6 +710,25 @@ impl Project {
                     validate_transform(video.transform)?;
                     video.animation.validate(comp.duration_seconds)?;
                 }
+                Layer::Audio(audio) => {
+                    validate_common(&audio.id, &audio.start_seconds, &audio.end_seconds, comp.duration_seconds, &Color::default())?;
+                    let source_path = Path::new(&audio.source);
+                    if audio.source.trim().is_empty()
+                        || audio.source.contains('\\')
+                        || audio.source.contains(':')
+                        || source_path.is_absolute()
+                        || source_path.components().any(|part| matches!(part, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_)))
+                    { return Err(ProjectError::InvalidAudioSource); }
+                    let clip_duration = audio.end_seconds - audio.start_seconds;
+                    if !audio.source_in_seconds.is_finite() || audio.source_in_seconds < 0.0
+                        || !audio.volume.is_finite() || !(0.0..=4.0).contains(&audio.volume)
+                        || !audio.playback_rate.is_finite() || !(0.05..=8.0).contains(&audio.playback_rate)
+                        || !audio.fade_in_seconds.is_finite() || audio.fade_in_seconds < 0.0
+                        || !audio.fade_out_seconds.is_finite() || audio.fade_out_seconds < 0.0
+                        || audio.fade_in_seconds > clip_duration
+                        || audio.fade_out_seconds > clip_duration
+                    { return Err(ProjectError::InvalidAudioSettings); }
+                }
                 Layer::Shape(shape) => {
                     validate_common(
                         &shape.id, &shape.start_seconds, &shape.end_seconds,
@@ -720,6 +766,7 @@ impl Project {
                 Layer::Shape(shape) => (shape.id.as_str(), shape.track_matte.as_ref()),
                 Layer::Image(image) => (image.id.as_str(), None),
                 Layer::Video(video) => (video.id.as_str(), None),
+                Layer::Audio(audio) => (audio.id.as_str(), None),
             };
             if let Some(matte) = matte {
                 if matte.source_layer_id.trim().is_empty()
@@ -913,6 +960,33 @@ mod tests {
     }
 
     #[test]
+    fn accepts_audio_layer_with_relative_source_and_fades() {
+        let mut project = sample_project();
+        project.composition.layers.push(Layer::Audio(AudioLayer {
+            id: "audio-1".into(), source: "Demo.assets/music.wav".into(),
+            start_seconds: 0.5, end_seconds: 4.5, source_in_seconds: 1.0,
+            volume: 0.75, playback_rate: 1.0, fade_in_seconds: 0.5, fade_out_seconds: 1.0,
+        }));
+        assert_eq!(project.validate(), Ok(()));
+    }
+
+    #[test]
+    fn rejects_unsafe_audio_paths_and_invalid_mix_settings() {
+        let mut project = sample_project();
+        project.composition.layers.push(Layer::Audio(AudioLayer {
+            id: "audio-bad".into(), source: "../outside.wav".into(),
+            start_seconds: 0.0, end_seconds: 2.0, source_in_seconds: 0.0,
+            volume: 1.0, playback_rate: 1.0, fade_in_seconds: 0.0, fade_out_seconds: 0.0,
+        }));
+        assert_eq!(project.validate(), Err(ProjectError::InvalidAudioSource));
+        if let Some(Layer::Audio(audio)) = project.composition.layers.last_mut() {
+            audio.source = "Demo.assets/music.wav".into();
+            audio.volume = 5.0;
+        }
+        assert_eq!(project.validate(), Err(ProjectError::InvalidAudioSettings));
+    }
+
+    #[test]
     fn accepts_project_with_relative_image_layer() {
         let mut project = sample_project();
         project.composition.layers.push(Layer::Image(ImageLayer {
@@ -977,6 +1051,7 @@ mod tests {
             Layer::Shape(layer) => Layer::Shape(layer.clone()),
             Layer::Image(layer) => Layer::Image(layer.clone()),
             Layer::Video(layer) => Layer::Video(layer.clone()),
+            Layer::Audio(layer) => Layer::Audio(layer.clone()),
         };
         if let Layer::Text(layer) = &mut matte_layer { layer.id = "matte".into(); }
         project.composition.layers.push(matte_layer);
