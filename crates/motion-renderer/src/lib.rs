@@ -266,6 +266,120 @@ pub fn render_frame_with_media(
     render_frame_with_media_cached(project, time_seconds, font_path, asset_root, ffmpeg_path, options, &mut cache)
 }
 
+/// Decode a small sequential batch of video frames into the shared preview cache.
+/// One FFmpeg process handles the batch instead of launching once for every frame.
+pub fn prefetch_video_frames(
+    project: &Project,
+    start_frame: u32,
+    frame_count: u32,
+    asset_root: Option<&Path>,
+    ffmpeg_path: Option<&Path>,
+    cache: &mut VideoFrameCache,
+) -> Result<usize, RenderError> {
+    project.validate()?;
+    if frame_count == 0 || frame_count > 12 {
+        return Err(RenderError::Video("prefetch batch must contain between 1 and 12 frames".into()));
+    }
+    let fps = project.composition.fps;
+    if !fps.is_finite() || fps <= 0.0 { return Err(RenderError::InvalidFrameRate); }
+    let videos = project.composition.layers.iter().filter_map(|layer| {
+        if let Layer::Video(video) = layer { Some(video) } else { None }
+    }).collect::<Vec<_>>();
+    if videos.is_empty() { return Ok(0); }
+    let ffmpeg = ffmpeg_path.ok_or_else(|| RenderError::Video("FFmpeg path is required to prefetch video frames".into()))?;
+    let root = asset_root.ok_or_else(|| RenderError::Video("project folder is required to resolve video assets".into()))?
+        .canonicalize().map_err(|error| RenderError::Video(error.to_string()))?;
+    let mut inserted = 0usize;
+    for video in videos {
+        let first_active = (0..frame_count).find_map(|offset| {
+            let frame = start_frame.saturating_add(offset);
+            let time = frame as f64 / fps;
+            if time >= video.start_seconds && time < video.end_seconds { Some((offset, frame, time)) } else { None }
+        });
+        let Some((offset, first_frame, first_time)) = first_active else { continue; };
+        let remaining = frame_count - offset;
+        let active_remaining = ((video.end_seconds * fps).ceil() as u64)
+            .saturating_sub(first_frame as u64).min(remaining as u64) as u32;
+        if active_remaining == 0 { continue; }
+        let path = root.join(&video.source).canonicalize()
+            .map_err(|error| RenderError::Video(format!("{} ({error})", video.source)))?;
+        if !path.starts_with(&root) {
+            return Err(RenderError::Video("video asset resolves outside the project folder".into()));
+        }
+        let metadata = fs::metadata(&path).map_err(|error| RenderError::Video(error.to_string()))?;
+        let modified = metadata.modified().ok()
+            .and_then(|value| value.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|value| value.as_nanos()).unwrap_or(0);
+        let source_time = video.source_in_seconds + (first_time - video.start_seconds) * video.playback_rate;
+        let output_fps = (fps / video.playback_rate).min(240.0);
+        if !output_fps.is_finite() || output_fps <= 0.0 {
+            return Err(RenderError::Video("invalid video playback frame rate".into()));
+        }
+        let output = Command::new(ffmpeg)
+            .arg("-hide_banner").arg("-loglevel").arg("error")
+            .arg("-ss").arg(format!("{source_time:.6}"))
+            .arg("-i").arg(&path)
+            .arg("-vf").arg(format!("fps={output_fps:.8}"))
+            .arg("-frames:v").arg(active_remaining.to_string())
+            .arg("-f").arg("image2pipe").arg("-vcodec").arg("png").arg("pipe:1")
+            .output().map_err(RenderError::FfmpegStart)?;
+        if !output.status.success() || output.stdout.is_empty() {
+            return Err(RenderError::Video(format!(
+                "could not prefetch frames from {}: {}",
+                path.display(), String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+        let frames = split_png_frames(&output.stdout)?;
+        for (index, bytes) in frames.into_iter().take(active_remaining as usize).enumerate() {
+            let frame_number = first_frame.saturating_add(index as u32);
+            let frame_time = frame_number as f64 / fps;
+            let source_frame_time = video.source_in_seconds + (frame_time - video.start_seconds) * video.playback_rate;
+            let key = format!("{}:{}:{}:{source_frame_time:.6}", path.display(), metadata.len(), modified);
+            if cache.get(&key).is_some() { continue; }
+            let decoded = image::load_from_memory(bytes)
+                .map_err(|error| RenderError::Video(format!("prefetched PNG frame is invalid: {error}")))?
+                .to_rgba8();
+            let (width, height) = decoded.dimensions();
+            let pixels = (width as usize).checked_mul(height as usize).ok_or(RenderError::FrameTooLarge)?;
+            if width == 0 || height == 0 || pixels > 40_000_000 { return Err(RenderError::FrameTooLarge); }
+            cache.insert(key, DecodedImage { width: width as usize, height: height as usize, rgba: decoded.into_raw() });
+            inserted += 1;
+        }
+    }
+    Ok(inserted)
+}
+
+/// Split concatenated PNG files emitted by FFmpeg's image2pipe muxer.
+fn split_png_frames(bytes: &[u8]) -> Result<Vec<&[u8]>, RenderError> {
+    const SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+    let mut frames = Vec::new();
+    let mut cursor = 0usize;
+    while cursor + 8 <= bytes.len() {
+        if &bytes[cursor..cursor + 8] != SIGNATURE {
+            if frames.is_empty() { return Err(RenderError::Video("FFmpeg output did not contain PNG frames".into())); }
+            break;
+        }
+        let start = cursor;
+        cursor += 8;
+        let mut found_end = false;
+        while cursor + 12 <= bytes.len() {
+            let chunk_len = u32::from_be_bytes(bytes[cursor..cursor + 4].try_into().unwrap()) as usize;
+            let chunk_type = &bytes[cursor + 4..cursor + 8];
+            cursor = cursor.checked_add(12).and_then(|value| value.checked_add(chunk_len))
+                .filter(|value| *value <= bytes.len())
+                .ok_or_else(|| RenderError::Video("truncated PNG frame from FFmpeg".into()))?;
+            if chunk_type == b"IEND" {
+                frames.push(&bytes[start..cursor]);
+                found_end = true;
+                break;
+            }
+        }
+        if !found_end { return Err(RenderError::Video("incomplete PNG frame from FFmpeg".into())); }
+    }
+    if frames.is_empty() { return Err(RenderError::Video("FFmpeg returned no complete PNG frames".into())); }
+    Ok(frames)
+}
+
 /// Render a frame using a caller-owned cache that persists between preview requests.
 pub fn render_frame_with_media_cached(
     project: &Project, time_seconds: f64, font_path: &Path, asset_root: Option<&Path>,
@@ -1113,6 +1227,25 @@ fn blend_channel(mode: BlendMode, source: f64, backdrop: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn split_png_frames_reads_concatenated_png_streams() {
+        let mut first = Vec::new();
+        let mut second = Vec::new();
+        let pixels = image::RgbaImage::from_pixel(2, 2, image::Rgba([12, 34, 56, 255]));
+        image::DynamicImage::ImageRgba8(pixels.clone()).write_to(
+            &mut std::io::Cursor::new(&mut first), image::ImageFormat::Png,
+        ).unwrap();
+        image::DynamicImage::ImageRgba8(pixels).write_to(
+            &mut std::io::Cursor::new(&mut second), image::ImageFormat::Png,
+        ).unwrap();
+        let mut stream = first;
+        stream.extend_from_slice(&second);
+        let frames = split_png_frames(&stream).unwrap();
+        assert_eq!(frames.len(), 2);
+        assert_eq!(image::load_from_memory(frames[0]).unwrap().dimensions(), (2, 2));
+        assert_eq!(image::load_from_memory(frames[1]).unwrap().dimensions(), (2, 2));
+    }
 
     #[test]
     fn video_frame_cache_reuses_frames_and_evicts_oldest_entries() {
