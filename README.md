@@ -30,8 +30,9 @@ The engine is independent of any AI provider. Claude, GPT, Gemini, and other sys
 - Optional linear gradients for rectangle and ellipse shapes
 - Normal, Multiply, Screen, Add, and Overlay compositing modes for text and shape layers
 - Local-space rectangle and ellipse alpha masks, including inverted masks
+- Per-layer Gaussian blur with premultiplied-alpha filtering and compositing
 - Project validation and atomic JSON writes in the MCP layer
-- MCP tools for project creation, layer editing, transform/keyframe changes, Bezier path, blend mode, and alpha mask editing, validation, PNG preview, and MP4 export
+- MCP tools for project creation, layer editing, transform/keyframe changes, Bezier path, blend mode, alpha mask, and Gaussian blur editing, validation, PNG preview, and MP4 export
 - Workspace-restricted file paths and explicit overwrite controls
 - Rust and Python CI workflows
 
@@ -42,7 +43,7 @@ The renderer is an early CPU-based 2D prototype. It is not yet a full profession
 1. Unify project validation so Rust remains the authoritative schema implementation.
 2. Verify the complete MCP workflow from Claude.
 3. Add path tangent controls, path-following orientation, and richer animation controls.
-4. Expand compositing with track mattes, feathered masks, advanced blend modes, and effects.
+4. Expand compositing with track mattes, feathered masks, advanced blend modes, glow, and color effects.
 5. Expand into 3D, audio, and production rendering.
 
 ## Repository layout
