@@ -205,9 +205,19 @@ function App() {
         layers: document.composition.layers.map((layer) => ({
           id: layer.id, kind: layer.kind, name: layer.name, text: layer.text,
           start_seconds: layer.start_seconds, end_seconds: layer.end_seconds,
-          transform: layer.transform ?? {}, font_size: layer.font_size, width: layer.width, height: layer.height,
+          transform: layer.transform ?? {}, animation: layer.animation ?? {},
+          font_size: layer.font_size, width: layer.width, height: layer.height,
+          fill: layer.fill, shape: layer.shape,
+          effects: { blur_radius: layer.blur_radius ?? 0, glow_radius: layer.glow_radius ?? 0 },
         })),
         selected_layer_id: selectedProjectLayer?.id ?? null,
+        media_assets: mediaAssets.slice(0, 100).map((asset) => ({
+          name: asset.name, kind: asset.kind, size_bytes: asset.size_bytes,
+          pixel_width: asset.pixel_width, pixel_height: asset.pixel_height, duration_seconds: asset.duration_seconds,
+        })),
+        render_state: renderJobs.map((job) => ({
+          status: job.status, stage: job.stage, progress: job.progress, message: job.message,
+        })).slice(0, 25),
       };
       const fullPrompt = "You are the AI Director for Motion Engine. Return ONLY one valid JSON object, no markdown fences and no extra prose. Create a concise editable plan. Never claim edits have already been applied. Use only these operations:\n" +
         '- add_text: {op:"add_text",id,text,font_size,fill,start_seconds,end_seconds,x,y}; optional font_family.\n' +
