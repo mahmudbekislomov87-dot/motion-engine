@@ -4,7 +4,7 @@
 //! yet a GPU renderer or a full professional compositing pipeline.
 
 use fontdue::{Font, FontSettings};
-use motion_core::{Color, Layer, LinearGradient, Project, ShapeKind, Transform};
+use motion_core::{BlendMode, Color, Layer, LinearGradient, Project, ShapeKind, Transform};
 use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
@@ -100,7 +100,7 @@ fn render_frame_with_font(
                 );
                 draw_text(
                     &mut pixels, width, height, &font, &text.text,
-                    text.font_size, text.fill, transform,
+                    text.font_size, text.fill, text.blend_mode, transform,
                 );
             }
             Layer::Shape(shape) => {
@@ -112,7 +112,7 @@ fn render_frame_with_font(
                 );
                 draw_shape(
                     &mut pixels, width, height, shape.width, shape.height,
-                    &shape.shape, shape.fill, shape.gradient.as_ref(), transform,
+                    &shape.shape, shape.fill, shape.gradient.as_ref(), shape.blend_mode, transform,
                 );
             }
         }
@@ -215,6 +215,7 @@ fn draw_shape(
     kind: &ShapeKind,
     color: Color,
     gradient: Option<&LinearGradient>,
+    blend_mode: BlendMode,
     transform: Transform,
 ) {
     if transform.opacity <= 0.0 || transform.scale_x == 0.0 || transform.scale_y == 0.0 {
@@ -251,6 +252,7 @@ fn draw_shape(
                 blend_pixel(
                     pixels, width, x, y, pixel_color,
                     transform.opacity,
+                    blend_mode,
                 );
             }
         }
@@ -265,6 +267,7 @@ fn draw_text(
     text: &str,
     font_size: f64,
     color: Color,
+    blend_mode: BlendMode,
     transform: Transform,
 ) {
     if transform.opacity <= 0.0 || transform.scale_x == 0.0
@@ -301,7 +304,7 @@ fn draw_text(
                 if px >= 0 && py >= 0 && (px as usize) < width && (py as usize) < height {
                     blend_pixel(
                         pixels, width, px as usize, py as usize,
-                        color, transform.opacity * coverage,
+                        color, transform.opacity * coverage, blend_mode,
                     );
                 }
             }
@@ -361,6 +364,7 @@ fn blend_pixel(
     y: usize,
     color: Color,
     coverage: f64,
+    blend_mode: BlendMode,
 ) {
     let index = (y * width + x) * 4;
     let src = color_to_u8(color);
@@ -373,11 +377,31 @@ fn blend_pixel(
     for channel in 0..3 {
         let src_channel = src[channel] as f64 / 255.0;
         let dst_channel = pixels[index + channel] as f64 / 255.0;
-        let out = (src_channel * src_alpha
-            + dst_channel * dst_alpha * (1.0 - src_alpha)) / out_alpha;
-        pixels[index + channel] = (out * 255.0).round() as u8;
+        let blended = blend_channel(blend_mode, src_channel, dst_channel);
+        let out = (
+            src_channel * src_alpha * (1.0 - dst_alpha)
+                + dst_channel * dst_alpha * (1.0 - src_alpha)
+                + blended * src_alpha * dst_alpha
+        ) / out_alpha;
+        pixels[index + channel] = (out.clamp(0.0, 1.0) * 255.0).round() as u8;
     }
     pixels[index + 3] = (out_alpha * 255.0).round() as u8;
+}
+
+fn blend_channel(mode: BlendMode, source: f64, backdrop: f64) -> f64 {
+    match mode {
+        BlendMode::Normal => source,
+        BlendMode::Multiply => source * backdrop,
+        BlendMode::Screen => 1.0 - (1.0 - source) * (1.0 - backdrop),
+        BlendMode::Add => (source + backdrop).min(1.0),
+        BlendMode::Overlay => {
+            if backdrop <= 0.5 {
+                2.0 * source * backdrop
+            } else {
+                1.0 - 2.0 * (1.0 - source) * (1.0 - backdrop)
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -396,6 +420,7 @@ mod tests {
             &ShapeKind::Rectangle,
             Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 },
             None,
+            BlendMode::Normal,
             Transform { x: 5.0, y: 5.0, ..Transform::default() },
         );
         let center = (5 * 10 + 5) * 4;
@@ -415,6 +440,7 @@ mod tests {
             &ShapeKind::Ellipse,
             Color::default(),
             None,
+            BlendMode::Normal,
             Transform { x: 5.0, y: 5.0, opacity: 0.0, ..Transform::default() },
         );
         assert!(pixels.iter().all(|value| *value == 0));
@@ -441,6 +467,29 @@ mod tests {
         assert!((middle.r - 0.5).abs() < 1e-9);
         assert!((middle.b - 0.5).abs() < 1e-9);
         assert!(right.r == 0.0 && (right.b - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn supports_multiply_screen_add_and_overlay_blending() {
+        let cases = [
+            (BlendMode::Multiply, 64_u8),
+            (BlendMode::Screen, 192_u8),
+            (BlendMode::Add, 255_u8),
+            (BlendMode::Overlay, 128_u8),
+        ];
+        for (mode, expected) in cases {
+            let mut pixels = vec![128_u8, 128, 128, 255];
+            blend_pixel(
+                &mut pixels,
+                1,
+                0,
+                0,
+                Color { r: 0.5, g: 0.5, b: 0.5, a: 1.0 },
+                1.0,
+                mode,
+            );
+            assert!((pixels[0] as i16 - expected as i16).abs() <= 1, "{mode:?}");
+        }
     }
 
     #[test]
