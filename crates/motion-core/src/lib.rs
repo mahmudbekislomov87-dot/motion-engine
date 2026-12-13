@@ -811,7 +811,8 @@ mod tests {
         ));
         assert!(matches!(
             &project.composition.layers[1],
-            Layer::Shape(shape) if shape.motion_path.is_some()
+            Layer::Shape(shape)
+                if shape.motion_path.is_some() && shape.blend_mode == BlendMode::Normal
         ));
     }
 
