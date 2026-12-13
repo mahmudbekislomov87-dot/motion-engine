@@ -7,6 +7,7 @@ type EngineStatus = { name: string; renderer: string; available: boolean; projec
 type Layer = { id: number; name: string; kind: "Text" | "Shape"; color: string };
 type TransformKey = "x" | "y" | "scale_x" | "scale_y" | "rotation_degrees" | "opacity";
 type ProjectLayer = Record<string, any> & { kind: "text" | "shape"; transform: Record<string, number> };
+type MediaAsset = { id: string; name: string; relative_path: string; kind: "image" | "video" | "audio" | "font"; size_bytes: number };
 
 const initialProject = {
   schema_version: "0.2",
@@ -23,7 +24,7 @@ function App() {
   const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null);
   const [bridgeError, setBridgeError] = useState(false);
   const [projectJson, setProjectJson] = useState(JSON.stringify(initialProject));
-  const [projectPath, setProjectPath] = useState<string | null>(null);
+  const [projectPath, setProjectPath] = useState<string | null>(null);\n  const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
   const [projectMessage, setProjectMessage] = useState("");
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [previewTime, setPreviewTime] = useState(0);
@@ -111,9 +112,35 @@ function App() {
       setRedoStack([]);
       setPreviewImage(null);
       setPreviewTime(0);
-      setProjectPath(selected);
-      setProjectMessage(`Opened ${parsed.name ?? "project"}`);
+      setProjectPath(selected);\n      const assets = await invoke<MediaAsset[]>("list_project_media", { projectPath: selected });\n      setMediaAssets(assets);
+      setProjectMessage(`Opened ${parsed.name ?? "project"} · ${assets.length} media assets`);
     } catch (error) { setProjectMessage(String(error)); }
+  };
+
+  const importMedia = async () => {
+    if (!projectPath) {
+      setProjectMessage("Save this project first, then import media. Assets are copied beside the project.");
+      return;
+    }
+    try {
+      const selected = await open({
+        title: "Import project media",
+        multiple: true,
+        filters: [{ name: "Supported media", extensions: ["png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff", "mp4", "mov", "mkv", "webm", "avi", "m4v", "mp3", "wav", "flac", "aac", "ogg", "m4a", "ttf", "otf", "woff", "woff2"] }],
+      });
+      if (!selected) return;
+      const paths = Array.isArray(selected) ? selected : [selected];
+      const assets = await invoke<MediaAsset[]>("import_project_media", { filePaths: paths, projectPath });
+      setMediaAssets(assets);
+      setProjectMessage(`Imported ${paths.length} media file(s) into the project library`);
+    } catch (error) { setProjectMessage(String(error)); }
+  };
+
+  const formatBytes = (bytes: number) => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
   };
 
   const renderPreview = async () => {
@@ -357,8 +384,10 @@ function App() {
             ))}
           </div>
           {activePanel === "media" && <section className="panel-content">
-            <div className="section-heading"><span>PROJECT MEDIA</span><button type="button" className="small-plus" aria-label="Add media">+</button></div>
-            <div className="empty-media"><div className="upload-icon">↑</div><b>Import your media</b><span>Video, audio, images and fonts</span><button type="button" className="outline-button" disabled>Media import coming next</button></div>
+            <div className="section-heading"><span>PROJECT MEDIA · {mediaAssets.length}</span><button type="button" className="small-plus" aria-label="Import media" onClick={importMedia}>+</button></div>
+            {!mediaAssets.length ? <div className="empty-media"><div className="upload-icon">↑</div><b>Import your media</b><span>Images, video, audio and fonts are copied into a project asset folder.</span><button type="button" className="outline-button" onClick={importMedia}>Import files</button></div> :
+              <div className="media-list">{mediaAssets.map((asset) => <div className="media-item" key={asset.id}><span className={`media-kind ${asset.kind}`}>{asset.kind === "image" ? "IMG" : asset.kind === "video" ? "VID" : asset.kind === "audio" ? "AUD" : "FNT"}</span><span className="media-meta"><b title={asset.name}>{asset.name}</b><small>{asset.kind.toUpperCase()} · {formatBytes(asset.size_bytes)}</small></span></div>)}</div>}
+            <button type="button" className="outline-button media-import-more" onClick={importMedia}>＋ Import more media</button>
           </section>}
           {activePanel === "effects" && <section className="panel-content"><div className="section-heading">EFFECT LIBRARY</div><p className="muted small">The native effect system is being connected.</p></section>}
           {activePanel === "text" && <section className="panel-content"><div className="section-heading">TEXT TOOLS</div><button className="wide-button" onClick={() => addLayer("Text")} type="button">＋ Add text layer</button></section>}
