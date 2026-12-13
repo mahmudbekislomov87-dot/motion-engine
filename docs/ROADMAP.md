@@ -46,6 +46,7 @@
 - [x] Per-layer Gaussian blur with alpha-safe compositing
 - [x] Basic per-layer additive outer glow
 - [x] Per-layer colored drop shadows with offset and blur controls
+- [x] Layer-referenced alpha, inverted alpha, luma, and inverted luma track mattes
 - [ ] Color adjustments and particles
 
 ## Milestone 5 — 3D and production readiness
