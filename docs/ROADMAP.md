@@ -43,7 +43,8 @@
 - [x] Linear gradients on rectangle and ellipse shape layers
 - [ ] Advanced typography controls
 - [ ] Render graph and compositing
-- [ ] Blur, glow, color adjustments, and particles
+- [x] Per-layer Gaussian blur with alpha-safe compositing
+- [ ] Glow, color adjustments, and particles
 
 ## Milestone 5 — 3D and production readiness
 - [ ] 3D scene interchange, cameras, lights, and materials
