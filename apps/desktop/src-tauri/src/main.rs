@@ -540,6 +540,9 @@ fn start_render_job(
     manager: State<'_, Arc<Mutex<RenderJobManager>>>,
 ) -> Result<String, String> {
     let project = parse_valid_project(&project_json)?;
+    if project_path.trim().is_empty() {
+        return Err("Save the project before adding render jobs so the queue can be restored after restarting Motion Engine.".into());
+    }
     let font = PathBuf::from(&font_path);
     let output = PathBuf::from(&output_path);
     let ffmpeg = PathBuf::from(&ffmpeg_path);
@@ -562,14 +565,14 @@ fn start_render_job(
     let shared = manager.inner().clone();
     let should_start = {
         let mut state = shared.lock().map_err(|_| "Render queue is unavailable.".to_string())?;
+        if state.jobs.iter().filter(|job| ["queued", "running"].contains(&job.snapshot.status.as_str())).count() >= 25 {
+            return Err("Render queue limit reached (25 active or waiting jobs).".into());
+        }
         if state.jobs.iter().any(|job| job.request.output_path == output_path && ["queued", "running"].contains(&job.snapshot.status.as_str())) {
             return Err("A render for this output path is already queued or running.".into());
         }
         if state.queue_file.is_none() {
-            let queue_file = if project_path.is_empty() {
-                PathBuf::from(format!("{}.renderqueue.json", output.display()))
-            } else { PathBuf::from(format!("{project_path}.renderqueue.json")) };
-            state.queue_file = Some(queue_file);
+            state.queue_file = Some(PathBuf::from(format!("{project_path}.renderqueue.json")));
         }
         state.jobs.push(RenderJobEntry { snapshot: snapshot.clone(), request });
         state.cancellations.insert(id.clone(), Arc::new(AtomicBool::new(false)));
