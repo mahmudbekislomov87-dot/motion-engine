@@ -1,0 +1,81 @@
+use motion_core::Project;
+use motion_renderer::{export_mp4, RenderOptions};
+use std::env;
+use std::fs;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+fn usage() {
+    eprintln!(
+        "Motion Engine renderer\n\n\
+         Usage:\n\
+           motion-render --project <project.json> --output <video.mp4> --font <font.ttf> [--ffmpeg <path>] [--overwrite]\n"
+    );
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let mut args = env::args().skip(1);
+    let mut project_path: Option<PathBuf> = None;
+    let mut output_path: Option<PathBuf> = None;
+    let mut font_path: Option<PathBuf> = None;
+    let mut ffmpeg_path = PathBuf::from("ffmpeg");
+    let mut overwrite = false;
+
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--project" => project_path = args.next().map(PathBuf::from),
+            "--output" => output_path = args.next().map(PathBuf::from),
+            "--font" => font_path = args.next().map(PathBuf::from),
+            "--ffmpeg" => {
+                ffmpeg_path = args.next().map(PathBuf::from)
+                    .ok_or("--ffmpeg requires an executable path")?;
+            }
+            "--overwrite" => overwrite = true,
+            "--help" | "-h" => {
+                usage();
+                return Ok(());
+            }
+            unknown => return Err(format!("unknown argument: {unknown}").into()),
+        }
+    }
+
+    let project_path = project_path.ok_or("--project is required")?;
+    let output_path = output_path.ok_or("--output is required")?;
+    let font_path = font_path.ok_or("--font is required")?;
+
+    let bytes = fs::read(&project_path)?;
+    let project: Project = serde_json::from_slice(&bytes)?;
+    project.validate()?;
+
+    println!(
+        "Rendering '{}' ({}x{} at {} fps, {:.2}s)...",
+        project.name,
+        project.composition.width,
+        project.composition.height,
+        project.composition.fps,
+        project.composition.duration_seconds
+    );
+
+    export_mp4(
+        &project,
+        &font_path,
+        &output_path,
+        &ffmpeg_path,
+        RenderOptions::default(),
+        overwrite,
+    )?;
+
+    println!("Video written to {}", output_path.display());
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("motion-render: {error}");
+            usage();
+            ExitCode::FAILURE
+        }
+    }
+}
