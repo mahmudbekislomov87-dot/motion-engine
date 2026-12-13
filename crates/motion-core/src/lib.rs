@@ -30,6 +30,7 @@ pub enum Layer {
     Text(TextLayer),
     Shape(ShapeLayer),
     Image(ImageLayer),
+    Video(VideoLayer),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -105,6 +106,28 @@ pub struct ImageLayer {
     #[serde(default)]
     pub blend_mode: BlendMode,
 }
+
+/// A video clip that samples source frames at composition time.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct VideoLayer {
+    pub id: String,
+    pub source: String,
+    pub width: f64,
+    pub height: f64,
+    pub start_seconds: f64,
+    pub end_seconds: f64,
+    #[serde(default)]
+    pub source_in_seconds: f64,
+    #[serde(default = "default_playback_rate")]
+    pub playback_rate: f64,
+    pub transform: Transform,
+    #[serde(default)]
+    pub animation: TransformAnimation,
+    #[serde(default)]
+    pub blend_mode: BlendMode,
+}
+
+fn default_playback_rate() -> f64 { 1.0 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct LinearGradient {
@@ -564,6 +587,10 @@ pub enum ProjectError {
     InvalidOpacity,
     #[error("image source must be a safe project-relative path")]
     InvalidImageSource,
+    #[error("video source must be a safe project-relative path")]
+    InvalidVideoSource,
+    #[error("video playback rate and source offset are invalid")]
+    InvalidVideoTiming,
 }
 
 impl Project {
@@ -589,6 +616,7 @@ impl Project {
                 Layer::Text(text) => &text.id,
                 Layer::Shape(shape) => &shape.id,
                 Layer::Image(image) => &image.id,
+                Layer::Video(video) => &video.id,
             };
             if !layer_ids.insert(layer_id.as_str()) {
                 return Err(ProjectError::DuplicateLayerId);
@@ -637,6 +665,24 @@ impl Project {
                     validate_transform(image.transform)?;
                     image.animation.validate(comp.duration_seconds)?;
                 }
+                Layer::Video(video) => {
+                    validate_common(&video.id, &video.start_seconds, &video.end_seconds, comp.duration_seconds, &Color::default())?;
+                    let source_path = Path::new(&video.source);
+                    if video.source.trim().is_empty()
+                        || video.source.contains('\\')
+                        || video.source.contains(':')
+                        || source_path.is_absolute()
+                        || source_path.components().any(|part| matches!(part, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_)))
+                    { return Err(ProjectError::InvalidVideoSource); }
+                    if !video.width.is_finite() || !video.height.is_finite() || video.width <= 0.0 || video.height <= 0.0 {
+                        return Err(ProjectError::InvalidShapeSize);
+                    }
+                    if !video.source_in_seconds.is_finite() || video.source_in_seconds < 0.0
+                        || !video.playback_rate.is_finite() || !(0.05..=8.0).contains(&video.playback_rate)
+                    { return Err(ProjectError::InvalidVideoTiming); }
+                    validate_transform(video.transform)?;
+                    video.animation.validate(comp.duration_seconds)?;
+                }
                 Layer::Shape(shape) => {
                     validate_common(
                         &shape.id, &shape.start_seconds, &shape.end_seconds,
@@ -673,6 +719,7 @@ impl Project {
                 Layer::Text(text) => (text.id.as_str(), text.track_matte.as_ref()),
                 Layer::Shape(shape) => (shape.id.as_str(), shape.track_matte.as_ref()),
                 Layer::Image(image) => (image.id.as_str(), None),
+                Layer::Video(video) => (video.id.as_str(), None),
             };
             if let Some(matte) = matte {
                 if matte.source_layer_id.trim().is_empty()
@@ -706,6 +753,9 @@ impl Project {
                 ))
             }
             Layer::Image(layer) if layer.id == layer_id => {
+                Some(layer.animation.evaluate(time_seconds, layer.transform))
+            }
+            Layer::Video(layer) if layer.id == layer_id => {
                 Some(layer.animation.evaluate(time_seconds, layer.transform))
             }
             _ => None,
@@ -832,6 +882,37 @@ mod tests {
     }
 
     #[test]
+    fn accepts_video_layer_with_safe_relative_source_and_playback_rate() {
+        let mut project = sample_project();
+        project.composition.layers.push(Layer::Video(VideoLayer {
+            id: "video-1".into(), source: "Demo.assets/clip.mp4".into(),
+            width: 1280.0, height: 720.0, start_seconds: 0.0, end_seconds: 5.0,
+            source_in_seconds: 1.25, playback_rate: 1.5,
+            transform: Transform::default(), animation: TransformAnimation::default(),
+            blend_mode: BlendMode::Normal,
+        }));
+        assert_eq!(project.validate(), Ok(()));
+    }
+
+    #[test]
+    fn rejects_unsafe_video_source_and_invalid_playback_rate() {
+        let mut project = sample_project();
+        project.composition.layers.push(Layer::Video(VideoLayer {
+            id: "video-unsafe".into(), source: "../outside.mp4".into(),
+            width: 1280.0, height: 720.0, start_seconds: 0.0, end_seconds: 5.0,
+            source_in_seconds: 0.0, playback_rate: 1.0,
+            transform: Transform::default(), animation: TransformAnimation::default(),
+            blend_mode: BlendMode::Normal,
+        }));
+        assert_eq!(project.validate(), Err(ProjectError::InvalidVideoSource));
+        if let Some(Layer::Video(video)) = project.composition.layers.last_mut() {
+            video.source = "Demo.assets/clip.mp4".into();
+            video.playback_rate = 0.0;
+        }
+        assert_eq!(project.validate(), Err(ProjectError::InvalidVideoTiming));
+    }
+
+    #[test]
     fn accepts_project_with_relative_image_layer() {
         let mut project = sample_project();
         project.composition.layers.push(Layer::Image(ImageLayer {
@@ -895,6 +976,7 @@ mod tests {
             Layer::Text(layer) => Layer::Text(layer.clone()),
             Layer::Shape(layer) => Layer::Shape(layer.clone()),
             Layer::Image(layer) => Layer::Image(layer.clone()),
+            Layer::Video(layer) => Layer::Video(layer.clone()),
         };
         if let Layer::Text(layer) = &mut matte_layer { layer.id = "matte".into(); }
         project.composition.layers.push(matte_layer);
