@@ -67,8 +67,11 @@
 - [x] Portable project media library with import and removal
 - [x] Place still images on the timeline with transform animation and preview/export
 - [x] Add initial video clip layer model, source offset, playback rate, transform animation, and FFmpeg frame compositing
+- [x] Add audio clip layer model with source trims, speed, volume, fades, and safe asset paths
+- [x] Mix multiple audio clips into MP4 exports through FFmpeg
+- [x] Generate audio waveform peak data and display it in timeline clips
 - [ ] Add frame caching, frame-accurate scrubbing, and visual trim handles
-- [ ] Add audio tracks, waveform display, gain, fades, and export mixing
+- [ ] Add waveform caching, real-time audio playback, and audio scrubbing
 - [ ] Add real-time playback and render caching
 - [ ] Add render queue progress, cancellation, and recovery
 - [ ] Add multi-provider AI manager with explicit approval and spending limits
