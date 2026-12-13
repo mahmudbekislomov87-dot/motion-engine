@@ -872,7 +872,7 @@ async fn execute_ai_text_task(
         return Err("Prompt must contain 1–1,000,000 characters.".into());
     }
 
-    let (provider, model_id, api_key, reserved_cost) = {
+    let (provider, model_snapshot, model_id, api_key, reserved_cost) = {
         let _guard = budget_lock.lock().map_err(|_| "AI budget lock is unavailable.")?;
         let mut store = read_ai_provider_store(&app)?;
         let route = route_task(&store, &request).map_err(|error| error.to_string())?;
@@ -886,33 +886,31 @@ async fn execute_ai_text_task(
         let key = ai_credential_entry(&provider.id)?.get_password()
             .map_err(|_| "The selected provider API key is missing from the operating-system credential store.".to_string())?;
         let provider_copy = provider.clone();
+        let model_snapshot = model.clone();
         let model_id = model.id.clone();
         let reserved_cost = selected.estimated_cost_micros;
         provider.monthly_spend_micros = provider.monthly_spend_micros.saturating_add(reserved_cost);
         write_ai_provider_store(&app, &store)?;
-        (provider_copy, model_id, key, reserved_cost)
+        (provider_copy, model_snapshot, model_id, key, reserved_cost)
     };
 
     let response = execute_provider_request(&provider, &model_id, &prompt, &api_key).await;
     match response {
         Ok(response) => {
             let mut billing_note = None;
-            let mut final_cost = reserved_cost;
             let usage_estimated = response.input_tokens.is_none() || response.output_tokens.is_none();
+            let final_cost = estimate_cost(
+                &model_snapshot,
+                response.input_tokens.unwrap_or(request.input_tokens),
+                response.output_tokens.unwrap_or(request.expected_output_tokens),
+            );
             {
                 let _guard = budget_lock.lock().map_err(|_| "AI budget lock is unavailable after the provider request.")?;
                 match read_ai_provider_store(&app) {
                     Ok(mut store) => {
                         if let Some(provider) = store.providers.iter_mut().find(|item| item.id == provider.id) {
-                            if let Some(model) = provider.models.iter().find(|item| item.id == model_id) {
-                                final_cost = estimate_cost(
-                                    model,
-                                    response.input_tokens.unwrap_or(request.input_tokens),
-                                    response.output_tokens.unwrap_or(request.expected_output_tokens),
-                                );
-                                provider.monthly_spend_micros = provider.monthly_spend_micros
-                                    .saturating_sub(reserved_cost).saturating_add(final_cost);
-                            }
+                            provider.monthly_spend_micros = provider.monthly_spend_micros
+                                .saturating_sub(reserved_cost).saturating_add(final_cost);
                             if let Err(error) = write_ai_provider_store(&app, &store) {
                                 billing_note = Some(format!("Usage was returned, but the local spending ledger could not be updated: {error}"));
                             }
