@@ -28,6 +28,7 @@ The engine is independent of any AI provider. Claude, GPT, Gemini, and other sys
 - Video clip layer model with project-relative sources, source-in offset, playback rate, transform animation, FFmpeg frame decoding, and MP4 compositing
 - Audio clip layers with safe project-relative sources, source trims, playback rate, volume, fade-in/fade-out, and FFmpeg multi-track mixing during MP4 export
 - FFmpeg-generated audio waveform peak analysis displayed in the desktop timeline
+- Sequential frame-by-frame composition preview playback with a bounded 24-frame in-memory cache
 - 2D transforms: position, scale, rotation, opacity
 - Scalar keyframe tracks with Linear, Ease In, Ease Out, and Ease In Out interpolation
 - Timed cubic Bezier motion paths for text and shape layers, with continuous multi-segment curves
