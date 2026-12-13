@@ -142,7 +142,7 @@ function App() {
   const removeMedia = async (asset: MediaAsset) => {
     if (!projectPath) return;
     try {
-      const assets = await invoke<MediaAsset[]>("delete_project_media", { assetId: asset.id, projectPath });
+      const assets = await invoke<MediaAsset[]>("delete_project_media", { assetId: asset.id, projectPath, projectJson });
       setMediaAssets(assets);
       setProjectMessage(`Removed ${asset.name} from this project`);
     } catch (error) { setProjectMessage(String(error)); }
