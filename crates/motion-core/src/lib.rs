@@ -719,6 +719,7 @@ mod tests {
             end_seconds: 5.0,
             transform: Transform::default(),
             animation: TransformAnimation::default(),
+            blend_mode: BlendMode::Normal,
             motion_path: None,
         }));
         assert_eq!(project.validate(), Err(ProjectError::InvalidGradientAngle));
