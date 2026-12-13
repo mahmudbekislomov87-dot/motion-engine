@@ -8,7 +8,7 @@ type Layer = { id: number; name: string; kind: "Text" | "Shape" | "Image" | "Vid
 type TransformKey = "x" | "y" | "scale_x" | "scale_y" | "rotation_degrees" | "opacity";
 type ProjectLayer = Record<string, any> & { kind: "text" | "shape" | "image" | "video" | "audio"; transform?: Record<string, number> };
 type MediaAsset = { id: string; name: string; relative_path: string; kind: "image" | "video" | "audio" | "font"; size_bytes: number; pixel_width?: number; pixel_height?: number; duration_seconds?: number };
-type RenderJob = { id: string; status: "queued" | "running" | "completed" | "failed" | "cancelled"; stage: string; progress: number; current: number; total: number; output_path: string; message: string };
+type RenderJob = { id: string; status: "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted"; stage: string; progress: number; current: number; total: number; output_path: string; message: string };
 
 const initialProject = {
   schema_version: "0.2",
