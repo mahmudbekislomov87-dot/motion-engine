@@ -87,3 +87,10 @@
   line-height: 1;
 }
 .keyframe-delete:hover { background: #452832; }
+
+.media-list{display:grid;gap:7px;margin-top:13px;max-height:calc(100vh - 260px);overflow:auto}
+.media-item{display:flex;align-items:center;gap:9px;min-width:0;padding:8px;border:1px solid #303440;border-radius:6px;background:#1d2028}
+.media-kind{width:34px;height:30px;flex:none;display:grid;place-items:center;border-radius:5px;background:#302b48;color:#b5a8ff;font:9px 'Cascadia Mono',Consolas,monospace;font-weight:700}
+.media-kind.video{background:#293a48;color:#8ec9ed}.media-kind.audio{background:#3b3028;color:#e5b58a}.media-kind.font{background:#293b32;color:#91d0ae}
+.media-meta{display:grid;gap:4px;min-width:0}.media-meta b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;font-weight:500;color:#d9dbe4}.media-meta small{font:9px 'Cascadia Mono',Consolas,monospace;color:#777d8c}
+.media-import-more{width:100%;margin-top:10px}
