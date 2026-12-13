@@ -108,3 +108,5 @@
 .media-add:hover{background:#29483f}
 
 .layer-timing-grid{margin-top:12px;margin-bottom:14px}
+
+.audio-clip{overflow:hidden;display:flex;align-items:center;padding:2px 3px}.audio-waveform{height:100%;width:100%;display:flex;align-items:center;justify-content:space-between;gap:1px;pointer-events:none}.audio-waveform span{display:block;flex:1;min-width:1px;border-radius:1px;background:#69c5d5;opacity:.9}
