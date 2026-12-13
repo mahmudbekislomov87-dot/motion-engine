@@ -142,6 +142,9 @@ pub struct AlphaMask {
     pub height: f64,
     #[serde(default)]
     pub inverted: bool,
+    /// Soft transition width in composition pixels; zero preserves a hard edge.
+    #[serde(default)]
+    pub feather: f64,
 }
 
 impl AlphaMask {
@@ -158,6 +161,33 @@ impl AlphaMask {
         if self.inverted { !inside } else { inside }
     }
 
+    /// Return mask coverage in the inclusive range 0..=1.
+    /// Feather is measured in composition-independent layer-local pixels.
+    pub fn coverage(&self, local_x: f64, local_y: f64) -> f64 {
+        let dx = local_x - self.x;
+        let dy = local_y - self.y;
+        let signed_distance = match self.shape {
+            MaskShape::Rectangle => {
+                let qx = dx.abs() - self.width / 2.0;
+                let qy = dy.abs() - self.height / 2.0;
+                let outside = qx.max(0.0).hypot(qy.max(0.0));
+                let inside = qx.max(qy).min(0.0);
+                -(outside + inside)
+            }
+            MaskShape::Ellipse => {
+                let nx = dx / (self.width / 2.0);
+                let ny = dy / (self.height / 2.0);
+                (1.0 - nx.hypot(ny)) * (self.width.min(self.height) / 2.0)
+            }
+        };
+        let distance = if self.inverted { -signed_distance } else { signed_distance };
+        if self.feather <= 0.0 {
+            return if distance >= 0.0 { 1.0 } else { 0.0 };
+        }
+        let t = ((distance / self.feather) + 0.5).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
     fn validate(&self) -> Result<(), ProjectError> {
         if !self.x.is_finite()
             || !self.y.is_finite()
@@ -165,6 +195,8 @@ impl AlphaMask {
             || !self.height.is_finite()
             || self.width <= 0.0
             || self.height <= 0.0
+            || !self.feather.is_finite()
+            || !(0.0..=256.0).contains(&self.feather)
         {
             return Err(ProjectError::InvalidMask);
         }
@@ -490,7 +522,7 @@ pub enum ProjectError {
     InvalidColor,
     #[error("linear gradient angle must be finite")]
     InvalidGradientAngle,
-    #[error("alpha mask dimensions and position must be finite, with positive dimensions")]
+    #[error("alpha mask dimensions, feather, and position must be finite and within supported ranges")]
     InvalidMask,
     #[error("Gaussian blur radius must be finite and between 0 and 64 pixels")]
     InvalidBlurRadius,
@@ -938,12 +970,45 @@ mod tests {
             width: 100.0,
             height: 50.0,
             inverted: false,
+            feather: 0.0,
         };
         assert!(mask.contains(0.0, 0.0));
         assert!(!mask.contains(60.0, 0.0));
         let inverted = AlphaMask { inverted: true, ..mask };
         assert!(!inverted.contains(0.0, 0.0));
         assert!(inverted.contains(60.0, 0.0));
+    }
+
+    #[test]
+    fn feathered_mask_has_a_smooth_coverage_transition() {
+        let mask = AlphaMask {
+            shape: MaskShape::Rectangle,
+            x: 0.0,
+            y: 0.0,
+            width: 20.0,
+            height: 20.0,
+            inverted: false,
+            feather: 8.0,
+        };
+        assert_eq!(mask.coverage(0.0, 0.0), 1.0);
+        assert_eq!(mask.coverage(14.0, 0.0), 0.0);
+        let edge = mask.coverage(10.0, 0.0);
+        assert!(edge > 0.0 && edge < 1.0);
+        let inverted = AlphaMask { inverted: true, ..mask };
+        assert!(inverted.coverage(0.0, 0.0) < 0.01);
+        assert!(inverted.coverage(14.0, 0.0) > 0.99);
+    }
+
+    #[test]
+    fn rejects_excessive_mask_feather() {
+        let mut project = sample_project();
+        if let Layer::Text(layer) = &mut project.composition.layers[0] {
+            layer.mask = Some(AlphaMask {
+                shape: MaskShape::Ellipse, x: 0.0, y: 0.0,
+                width: 40.0, height: 40.0, inverted: false, feather: 257.0,
+            });
+        }
+        assert_eq!(project.validate(), Err(ProjectError::InvalidMask));
     }
 
     #[test]
@@ -966,6 +1031,7 @@ mod tests {
                 width: 0.0,
                 height: 20.0,
                 inverted: false,
+                feather: 0.0,
             });
         }
         assert_eq!(project.validate(), Err(ProjectError::InvalidMask));
