@@ -90,6 +90,22 @@ pub struct ShapeLayer {
     pub track_matte: Option<TrackMatte>,
 }
 
+/// A still image source referenced relative to the project directory.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ImageLayer {
+    pub id: String,
+    pub source: String,
+    pub width: f64,
+    pub height: f64,
+    pub start_seconds: f64,
+    pub end_seconds: f64,
+    pub transform: Transform,
+    #[serde(default)]
+    pub animation: TransformAnimation,
+    #[serde(default)]
+    pub blend_mode: BlendMode,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct LinearGradient {
     pub start: Color,
