@@ -20,7 +20,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut output_path: Option<PathBuf> = None;
     let mut font_path: Option<PathBuf> = None;
     let mut ffmpeg_path = PathBuf::from("ffmpeg");
-    let mut overwrite = false;\n    let mut preview = false;\n    let mut time_seconds = 0.0_f64;
+    let mut overwrite = false;
+    let mut preview = false;
+    let mut time_seconds = 0.0_f64;
 
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -31,7 +33,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 ffmpeg_path = args.next().map(PathBuf::from)
                     .ok_or("--ffmpeg requires an executable path")?;
             }
-            "--overwrite" => overwrite = true,\n            "--preview" => preview = true,\n            "--time" => {\n                let value = args.next().ok_or("--time requires a number of seconds")?;\n                time_seconds = value.parse::<f64>()?;\n            }
+            "--overwrite" => overwrite = true,
+            "--preview" => preview = true,
+            "--time" => {
+                let value = args.next().ok_or("--time requires a number of seconds")?;
+                time_seconds = value.parse::<f64>()?;
+            }
             "--help" | "-h" => {
                 usage();
                 return Ok(());
@@ -63,7 +70,31 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         project.composition.duration_seconds
     );
 
-    if preview {\n        if output_path.extension().and_then(|value| value.to_str()) != Some("png") {\n            return Err("preview output path must use the .png extension".into());\n        }\n        render_png(&project, time_seconds, &font_path, &output_path, RenderOptions::default())?;\n        println!("Preview frame written to {}", output_path.display());\n        return Ok(());\n    }\n\n    export_mp4(
+    if preview {
+        if !time_seconds.is_finite()
+            || time_seconds < 0.0
+            || time_seconds >= project.composition.duration_seconds
+        {
+            return Err("--time must be within the composition duration".into());
+        }
+        if output_path.extension().and_then(|value| value.to_str()) != Some("png") {
+            return Err("preview output path must use the .png extension".into());
+        }
+        if output_path.exists() && !overwrite {
+            return Err(format!("output already exists: {}", output_path.display()).into());
+        }
+        render_png(
+            &project,
+            time_seconds,
+            &font_path,
+            &output_path,
+            RenderOptions::default(),
+        )?;
+        println!("Preview frame written to {}", output_path.display());
+        return Ok(());
+    }
+
+    export_mp4(
         &project,
         &font_path,
         &output_path,
