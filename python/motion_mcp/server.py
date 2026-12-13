@@ -262,7 +262,6 @@ def engine_capabilities() -> dict[str, list[str]]:
         "not_yet_available": [
             "interactive timeline preview",
             "reorder layers",
-            "interactive timeline preview",
             "3D scenes and cameras",
             "VFX, masks, and advanced compositing",
             "audio tracks and audio mixing",
