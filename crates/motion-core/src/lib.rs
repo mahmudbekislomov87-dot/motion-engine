@@ -622,7 +622,7 @@ impl Project {
                     )?;
                     let source_path = Path::new(&image.source);
                     if image.source.trim().is_empty()
-                        || image.source.contains('\\\\')
+                        || image.source.contains('\\')
                         || image.source.contains(':')
                         || source_path.is_absolute()
                         || source_path.components().any(|part| matches!(part, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_)))
