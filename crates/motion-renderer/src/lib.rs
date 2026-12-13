@@ -185,6 +185,7 @@ fn load_video_assets(
 fn load_image_assets(
     project: &Project,
     asset_root: Option<&Path>,
+    mut persistent_cache: Option<&mut VideoFrameCache>,
 ) -> Result<HashMap<String, DecodedImage>, RenderError> {
     let image_layers = project.composition.layers.iter().filter_map(|layer| {
         if let Layer::Image(image) = layer { Some(image) } else { None }
@@ -205,6 +206,15 @@ fn load_image_assets(
         if !path.starts_with(&root) {
             return Err(RenderError::Image("image asset resolves outside the project folder".into()));
         }
+        let metadata = fs::metadata(&path).map_err(|error| RenderError::Image(error.to_string()))?;
+        let modified = metadata.modified().ok()
+            .and_then(|value| value.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|value| value.as_nanos()).unwrap_or(0);
+        let cache_key = format!("image:{}:{}:{modified}", path.display(), metadata.len());
+        if let Some(frame) = persistent_cache.as_deref_mut().and_then(|store| store.get(&cache_key)) {
+            cache.insert(layer.source.clone(), frame);
+            continue;
+        }
         let decoded = image::open(&path)
             .map_err(|error| RenderError::Image(format!("{} ({error})", path.display())))?
             .to_rgba8();
@@ -214,11 +224,13 @@ fn load_image_assets(
         if width == 0 || height == 0 || pixel_count > 40_000_000 {
             return Err(RenderError::FrameTooLarge);
         }
-        cache.insert(layer.source.clone(), DecodedImage {
+        let frame = DecodedImage {
             width: width as usize,
             height: height as usize,
             rgba: decoded.into_raw(),
-        });
+        };
+        if let Some(store) = persistent_cache.as_deref_mut() { store.insert(cache_key, frame.clone()); }
+        cache.insert(layer.source.clone(), frame);
     }
     Ok(cache)
 }
@@ -262,7 +274,7 @@ pub fn render_frame_with_media_cached(
     project.validate()?;
     if !time_seconds.is_finite() { return Err(RenderError::InvalidFrameRate); }
     let font = load_font(font_path)?;
-    let image_cache = load_image_assets(project, asset_root)?;
+    let image_cache = load_image_assets(project, asset_root, Some(video_frame_cache))?;
     let video_cache = load_video_assets(project, time_seconds, asset_root, ffmpeg_path, Some(video_frame_cache))?;
     render_frame_with_font(project, time_seconds, &font, &image_cache, &video_cache, options)
 }
