@@ -1,0 +1,61 @@
+{
+  "schema_version": "0.2",
+  "name": "Motion Engine — Track Matte Example",
+  "composition": {
+    "width": 1280,
+    "height": 720,
+    "fps": 30,
+    "duration_seconds": 4,
+    "layers": [
+      {
+        "kind": "shape",
+        "id": "background",
+        "shape": "rectangle",
+        "width": 1280,
+        "height": 720,
+        "fill": {"r": 0.025, "g": 0.035, "b": 0.07, "a": 1},
+        "start_seconds": 0,
+        "end_seconds": 4,
+        "transform": {
+          "x": 640, "y": 360, "scale_x": 1, "scale_y": 1,
+          "rotation_degrees": 0, "opacity": 1
+        },
+        "animation": {}
+      },
+      {
+        "kind": "shape",
+        "id": "color-field",
+        "shape": "rectangle",
+        "width": 520,
+        "height": 360,
+        "fill": {"r": 0.05, "g": 0.65, "b": 0.8, "a": 1},
+        "start_seconds": 0,
+        "end_seconds": 4,
+        "transform": {
+          "x": 640, "y": 360, "scale_x": 1, "scale_y": 1,
+          "rotation_degrees": 0, "opacity": 1
+        },
+        "animation": {},
+        "track_matte": {
+          "source_layer_id": "matte-ellipse",
+          "mode": "alpha"
+        }
+      },
+      {
+        "kind": "shape",
+        "id": "matte-ellipse",
+        "shape": "ellipse",
+        "width": 520,
+        "height": 360,
+        "fill": {"r": 1, "g": 1, "b": 1, "a": 1},
+        "start_seconds": 0,
+        "end_seconds": 4,
+        "transform": {
+          "x": 640, "y": 360, "scale_x": 1, "scale_y": 1,
+          "rotation_degrees": 0, "opacity": 1
+        },
+        "animation": {}
+      }
+    ]
+  }
+}
