@@ -51,11 +51,21 @@ pub struct ShapeLayer {
     pub width: f64,
     pub height: f64,
     pub fill: Color,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gradient: Option<LinearGradient>,
     pub start_seconds: f64,
     pub end_seconds: f64,
     pub transform: Transform,
     #[serde(default)]
     pub animation: TransformAnimation,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct LinearGradient {
+    pub start: Color,
+    pub end: Color,
+    /// Direction in degrees: 0 is left-to-right, 90 is top-to-bottom.
+    pub angle_degrees: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -260,6 +270,8 @@ pub enum ProjectError {
     InvalidShapeSize,
     #[error("color channels must be within 0.0..=1.0")]
     InvalidColor,
+    #[error("linear gradient angle must be finite")]
+    InvalidGradientAngle,
     #[error("transform values must be finite")]
     InvalidTransform,
     #[error("keyframe time and value must be finite and time must be in the composition")]
@@ -320,6 +332,13 @@ impl Project {
                         return Err(ProjectError::InvalidShapeSize);
                     }
                     validate_transform(shape.transform)?;
+                    if let Some(gradient) = shape.gradient {
+                        validate_color(&gradient.start)?;
+                        validate_color(&gradient.end)?;
+                        if !gradient.angle_degrees.is_finite() {
+                            return Err(ProjectError::InvalidGradientAngle);
+                        }
+                    }
                     shape.animation.validate(comp.duration_seconds)?;
                 }
             }
@@ -384,7 +403,12 @@ fn validate_common(
     {
         return Err(ProjectError::InvalidLayerTiming);
     }
-    for channel in [fill.r, fill.g, fill.b, fill.a] {
+    validate_color(fill)?;
+    Ok(())
+}
+
+fn validate_color(color: &Color) -> Result<(), ProjectError> {
+    for channel in [color.r, color.g, color.b, color.a] {
         if !channel.is_finite() || !(0.0..=1.0).contains(&channel) {
             return Err(ProjectError::InvalidColor);
         }
@@ -511,6 +535,50 @@ mod tests {
         let transform = project.evaluate_layer_transform("title-1", 1.0).unwrap();
         assert!((transform.x - 745.0).abs() < 1e-9);
         assert_eq!(transform.opacity, 1.0);
+    }
+
+    #[test]
+    fn accepts_shape_with_valid_linear_gradient() {
+        let mut project = sample_project();
+        project.composition.layers.push(Layer::Shape(ShapeLayer {
+            id: "gradient-card".into(),
+            shape: ShapeKind::Rectangle,
+            width: 200.0,
+            height: 100.0,
+            fill: Color::default(),
+            gradient: Some(LinearGradient {
+                start: Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 },
+                end: Color { r: 0.0, g: 0.0, b: 1.0, a: 1.0 },
+                angle_degrees: 0.0,
+            }),
+            start_seconds: 0.0,
+            end_seconds: 5.0,
+            transform: Transform::default(),
+            animation: TransformAnimation::default(),
+        }));
+        assert_eq!(project.validate(), Ok(()));
+    }
+
+    #[test]
+    fn rejects_non_finite_gradient_angle() {
+        let mut project = sample_project();
+        project.composition.layers.push(Layer::Shape(ShapeLayer {
+            id: "bad-gradient".into(),
+            shape: ShapeKind::Rectangle,
+            width: 200.0,
+            height: 100.0,
+            fill: Color::default(),
+            gradient: Some(LinearGradient {
+                start: Color::default(),
+                end: Color::default(),
+                angle_degrees: f64::NAN,
+            }),
+            start_seconds: 0.0,
+            end_seconds: 5.0,
+            transform: Transform::default(),
+            animation: TransformAnimation::default(),
+        }));
+        assert_eq!(project.validate(), Err(ProjectError::InvalidGradientAngle));
     }
 
     #[test]
