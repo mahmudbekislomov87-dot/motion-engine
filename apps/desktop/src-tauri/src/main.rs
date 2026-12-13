@@ -219,7 +219,7 @@ fn engine_status() -> serde_json::Value {
             "GPU acceleration is not implemented",
             "real-time audio playback and waveform caching are not implemented",
             "audio streams embedded in video clips are not automatically extracted",
-            "video preview caching is limited to eight decoded frames; FFmpeg is still launched on cache misses",
+            "video preview caching is limited to eight decoded frames or 128 MiB; FFmpeg is still launched on cache misses",
             "continuous real-time video playback is not guaranteed"
         ]
     })
