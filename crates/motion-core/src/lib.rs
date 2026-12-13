@@ -769,6 +769,28 @@ mod tests {
     }
 
     #[test]
+    fn validates_track_matte_source_references() {
+        let mut project = sample_project();
+        let mut matte_layer = match &project.composition.layers[0] {
+            Layer::Text(layer) => Layer::Text(layer.clone()),
+            Layer::Shape(layer) => Layer::Shape(layer.clone()),
+        };
+        if let Layer::Text(layer) = &mut matte_layer { layer.id = "matte".into(); }
+        project.composition.layers.push(matte_layer);
+        if let Layer::Text(layer) = &mut project.composition.layers[0] {
+            layer.track_matte = Some(TrackMatte {
+                source_layer_id: "matte".into(),
+                mode: TrackMatteMode::Alpha,
+            });
+        }
+        assert_eq!(project.validate(), Ok(()));
+        if let Layer::Text(layer) = &mut project.composition.layers[0] {
+            layer.track_matte.as_mut().unwrap().source_layer_id = "missing".into();
+        }
+        assert_eq!(project.validate(), Err(ProjectError::InvalidTrackMatte));
+    }
+
+    #[test]
     fn rejects_unsupported_schema_version() {
         let mut project = sample_project();
         project.schema_version = "99.0".into();
