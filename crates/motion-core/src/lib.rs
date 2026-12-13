@@ -68,6 +68,8 @@ pub struct ShapeLayer {
     pub blend_mode: BlendMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motion_path: Option<BezierMotionPath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<AlphaMask>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
