@@ -14,6 +14,7 @@ type AiCapability = "text" | "vision" | "structured_output" | "tool_use" | "long
 type AiModel = { id: string; enabled: boolean; capabilities: AiCapability[]; input_price_micros_per_million: number; output_price_micros_per_million: number; pricing_configured: boolean };
 type AiRouteRequest = { task: "text_planning"; input_tokens: number; expected_output_tokens: number };
 type AiTextTaskResult = { text: string; provider_id: string; model_id: string; input_tokens: number | null; output_tokens: number | null; estimated_cost_micros: number; usage_estimated: boolean; billing_note: string | null };
+type AiEditPreview = { project_json: string; summary: string; changes: string[] };
 type AiProvider = { id: string; kind: AiProviderKind; display_name: string; endpoint: string | null; enabled: boolean; priority: number; allow_fallback: boolean; paid_requests_approved: boolean; monthly_budget_micros: number | null; monthly_spend_micros: number; credential_configured: boolean; models: AiModel[] };
 const AI_CAPABILITIES: AiCapability[] = ["text", "vision", "structured_output", "tool_use", "long_context"];
 
@@ -51,6 +52,8 @@ function App() {
   const [providerBusy, setProviderBusy] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiResponse, setAiResponse] = useState<AiTextTaskResult | null>(null);
+  const [aiPreview, setAiPreview] = useState<AiEditPreview | null>(null);
+  const [aiPlanError, setAiPlanError] = useState("");
 
   const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null);
   const [bridgeError, setBridgeError] = useState(false);
@@ -193,30 +196,62 @@ function App() {
     if (!userPrompt || aiBusy) return;
     setAiBusy(true);
     setAiResponse(null);
+    setAiPreview(null);
+    setAiPlanError("");
     setProviderMessage("");
     try {
-      const selected = selectedProjectLayer
-        ? { name: selectedProjectLayer.name, kind: selectedProjectLayer.kind, transform: selectedProjectLayer.transform ?? {}, text: selectedProjectLayer.text ?? undefined }
-        : null;
       const context = {
         composition: { width: document.composition.width, height: document.composition.height, fps: document.composition.fps, duration_seconds: document.composition.duration_seconds },
-        layers: document.composition.layers.map((layer) => ({ id: layer.id, kind: layer.kind, name: layer.name, start_seconds: layer.start_seconds, end_seconds: layer.end_seconds })),
-        selected_layer: selected,
+        layers: document.composition.layers.map((layer) => ({
+          id: layer.id, kind: layer.kind, name: layer.name, text: layer.text,
+          start_seconds: layer.start_seconds, end_seconds: layer.end_seconds,
+          transform: layer.transform ?? {}, font_size: layer.font_size, width: layer.width, height: layer.height,
+        })),
+        selected_layer_id: selectedProjectLayer?.id ?? null,
       };
-      const fullPrompt = `You are the AI Director inside Motion Engine, a professional motion-design studio. Help the user plan work with precise, editable, practical steps. Do not claim to have changed the project: this request is advisory only.\n\nCurrent project context:\n${JSON.stringify(context)}\n\nUser request:\n${userPrompt}`;
+      const fullPrompt = "You are the AI Director for Motion Engine. Return ONLY one valid JSON object, no markdown fences and no extra prose. Create a concise editable plan. Never claim edits have already been applied. Use only these operations:\n" +
+        '- add_text: {op:"add_text",id,text,font_size,fill,start_seconds,end_seconds,x,y}; optional font_family.\n' +
+        '- add_shape: {op:"add_shape",id,shape:"rectangle"|"ellipse",width,height,fill,start_seconds,end_seconds,x,y}.\n' +
+        '- set_text: {op:"set_text",layer_id,text}.\n' +
+        '- set_transform: {op:"set_transform",layer_id,property,value}; property: x,y,scale_x,scale_y,rotation_degrees,opacity.\n' +
+        '- add_keyframe: {op:"add_keyframe",layer_id,property,time_seconds,value,easing}; easing: linear,ease_in,ease_out,ease_in_out.\n' +
+        'Return exactly: {"version":1,"summary":"short explanation","operations":[...]}. Use unique IDs, existing layer IDs for edits, hex colors, composition pixel coordinates, valid timeline times, and at most 20 operations.\n\n' +
+        "Current project context:\n" + JSON.stringify(context) + "\n\nUser request:\n" + userPrompt;
       const request: AiRouteRequest = {
-        task: "text_planning",
+        task: "structured_project_edit" as AiRouteRequest["task"],
         input_tokens: Math.max(1, fullPrompt.length),
         expected_output_tokens: 2048,
       };
       const result = await invoke<AiTextTaskResult>("execute_ai_text_task", { request, prompt: fullPrompt });
       setAiResponse(result);
+      try {
+        const preview = await invoke<AiEditPreview>("preview_ai_edit_plan", { projectJson, planJson: result.text });
+        setAiPreview(preview);
+      } catch (error) {
+        setAiPlanError(String(error));
+      }
       setAiProviders(await invoke<AiProvider[]>("list_ai_providers"));
     } catch (error) {
-      setProviderMessage(`AI request failed: ${String(error)}`);
+      setProviderMessage("AI request failed: " + String(error));
     } finally {
       setAiBusy(false);
     }
+  };
+
+  const applyAiPlan = () => {
+    if (!aiPreview) return;
+    const next = JSON.parse(aiPreview.project_json) as typeof initialProject;
+    commitProject(aiPreview.project_json);
+    const nextLayers: Layer[] = next.composition.layers.map((layer, index) => ({
+      id: index + 1,
+      name: layer.kind === "text" ? String(layer.text || "Text layer") : layer.kind === "image" ? String(layer.source || "Image layer") : layer.kind === "video" ? String(layer.source || "Video layer") : layer.kind === "audio" ? String(layer.source || "Audio layer") : "Shape layer",
+      kind: layer.kind === "text" ? "Text" : layer.kind === "image" ? "Image" : layer.kind === "video" ? "Video" : layer.kind === "audio" ? "Audio" : "Shape",
+      color: layer.kind === "text" ? "#8b7cff" : layer.kind === "image" ? "#d4a85c" : layer.kind === "video" ? "#bd7c56" : layer.kind === "audio" ? "#4da6bd" : "#4b9d8d",
+    }));
+    setLayers(nextLayers);
+    setSelectedLayer(nextLayers.length);
+    setAiPreview(null);
+    setProjectMessage("AI edit plan applied. You can undo the entire change with Undo.");
   };
 
   const deleteProvider = async (id: string) => {
@@ -1011,7 +1046,7 @@ function App() {
             <p className="muted small">{selectedProjectLayer ? "Changes apply to the selected layer." : "Select a layer to edit its properties."}</p>
             {(selectedProjectLayer?.kind === "text" || selectedProjectLayer?.kind === "shape") && <><div className="section-heading effects-heading">LAYER EFFECTS</div><div className="property-grid"><label>Gaussian blur<input type="number" min="0" max="64" step="0.5" value={Number(selectedProjectLayer.blur_radius ?? 0)} onChange={(event) => updateSelectedEffect("blur_radius", Number(event.target.value))} /></label><label>Outer glow<input type="number" min="0" max="64" step="0.5" value={Number(selectedProjectLayer.glow_radius ?? 0)} onChange={(event) => updateSelectedEffect("glow_radius", Number(event.target.value))} /></label></div></>}
           </div>
-          {assistantOpen && <div className="assistant-panel"><div className="assistant-title"><span className="sparkle">✦</span><b>AI Director</b><span className="beta">ADVISORY</span></div><p>Describe your goal. AI will analyze the current composition and selected layer, then return an editable-work plan. It will not change the project automatically.</p><div className="assistant-prompt"><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe the motion design you want..." /><button type="button" onClick={() => void runAiTask()} disabled={!prompt.trim() || aiBusy} title="Send request to the selected AI provider">{aiBusy ? "…" : "↑"}</button></div>{aiResponse && <div className="ai-response"><div className="provider-settings-heading">AI RESPONSE <span>{aiResponse.provider_id} · {aiResponse.model_id}</span></div><p>{aiResponse.text}</p><small>Estimated cost: ${(aiResponse.estimated_cost_micros / 1_000_000).toFixed(6)} · {aiResponse.usage_estimated ? "some token usage was estimated" : "provider-reported token usage"}{aiResponse.billing_note ? ` · ${aiResponse.billing_note}` : ""}</small></div>}<button type="button" className="provider-button" onClick={() => setProviderSettingsOpen((open) => !open)}>{providerSettingsOpen ? "Hide provider settings" : "Configure AI providers"} <span>{providerSettingsOpen ? "−" : "→"}</span></button>
+          {assistantOpen && <div className="assistant-panel"><div className="assistant-title"><span className="sparkle">✦</span><b>AI Director</b><span className="beta">ADVISORY</span></div><p>Describe your goal. AI will analyze the current composition and selected layer, then propose validated, editable changes. Nothing is applied until you review and approve the plan.</p><div className="assistant-prompt"><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe the motion design you want..." /><button type="button" onClick={() => void runAiTask()} disabled={!prompt.trim() || aiBusy} title="Send request to the selected AI provider">{aiBusy ? "…" : "↑"}</button></div>{aiResponse && <div className="ai-response"><div className="provider-settings-heading">AI EDIT PLAN <span>{aiResponse.provider_id} · {aiResponse.model_id}</span></div>{aiPreview ? <><b>{aiPreview.summary}</b><ul>{aiPreview.changes.map((change, index) => <li key={index}>{change}</li>)}</ul><div className="provider-form-actions"><button type="button" onClick={applyAiPlan}>Review & apply</button><button type="button" className="provider-secondary" onClick={() => setAiPreview(null)}>Reject plan</button></div></> : <><p>{aiPlanError ? "Plan validation failed: " + aiPlanError : "The provider response could not be prepared as an editable plan."}</p><details><summary>Show raw AI response</summary><pre>{aiResponse.text}</pre></details></>}<small>Estimated cost: ${(aiResponse.estimated_cost_micros / 1_000_000).toFixed(6)} · {aiResponse.usage_estimated ? "some token usage was estimated" : "provider-reported token usage"}{aiResponse.billing_note ? " · " + aiResponse.billing_note : ""}</small></div>}}<button type="button" className="provider-button" onClick={() => setProviderSettingsOpen((open) => !open)}>{providerSettingsOpen ? "Hide provider settings" : "Configure AI providers"} <span>{providerSettingsOpen ? "−" : "→"}</span></button>
             {providerSettingsOpen && <div className="provider-settings">
               <div className="provider-settings-heading">CONNECTED PROVIDERS <span>{aiProviders.length}</span></div>
               {aiProviders.length === 0 ? <p className="provider-empty">No providers configured yet.</p> : aiProviders.map((provider) => <div className="provider-row" key={provider.id}>
@@ -1040,7 +1075,7 @@ function App() {
                 <label className="provider-toggle"><input type="checkbox" checked={providerFallback} onChange={(event) => setProviderFallback(event.target.checked)} />Allow as automatic fallback (when permitted)</label>
                 <div className="provider-form-actions"><button type="button" onClick={() => void saveProvider()} disabled={providerBusy}>Save provider</button><button type="button" className="provider-secondary" onClick={resetProviderForm}>Clear form</button></div>
                 {providerMessage && <p className="provider-message">{providerMessage}</p>}
-                <p className="provider-security-note">API keys are stored in the operating-system credential vault, not in project files. Requests leave this device only when you press Send. No automatic paid fallback is performed. AI responses are advisory and do not modify your project yet.</p>
+                <p className="provider-security-note">API keys are stored in the operating-system credential vault, not in project files. Requests leave this device only when you press Send. No automatic paid fallback is performed. AI plans are validated first and only modify the project after you explicitly apply them.</p>
               </div>
             </div>}</div>}
         </aside>
