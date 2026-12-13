@@ -682,7 +682,8 @@ pub fn export_mp4_with_assets(
     }
 
     let font = load_font(font_path)?;
-    let image_cache = load_image_assets(project, asset_root)?;
+    let mut media_cache = VideoFrameCache::default();
+    let image_cache = load_image_assets(project, asset_root, Some(&mut media_cache))?;
     let audio_assets = load_audio_assets(project, asset_root)?;
     let temp_dir = TempDir::new()?;
     let frame_count = (project.composition.duration_seconds * project.composition.fps).ceil()
@@ -694,7 +695,7 @@ pub fn export_mp4_with_assets(
     for frame_index in 0..frame_count {
         let time = frame_index as f64 / project.composition.fps;
         let frame_path = temp_dir.path().join(format!("frame_{frame_index:06}.png"));
-        let video_cache = load_video_assets(project, time, asset_root, Some(ffmpeg_path), None)?;
+        let video_cache = load_video_assets(project, time, asset_root, Some(ffmpeg_path), Some(&mut media_cache))?;
         let pixels = render_frame_with_font(project, time, &font, &image_cache, &video_cache, options)?;
         write_png(&pixels, project.composition.width, project.composition.height, &frame_path)?;
     }
