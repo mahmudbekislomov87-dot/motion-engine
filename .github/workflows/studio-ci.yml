@@ -38,5 +38,8 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Generate Windows application icon
+        run: node scripts/create-icon.mjs
+
       - name: Check Tauri desktop crate
         run: cargo check --manifest-path src-tauri/Cargo.toml
