@@ -31,19 +31,20 @@ The engine is independent of any AI provider. Claude, GPT, Gemini, and other sys
 - Normal, Multiply, Screen, Add, and Overlay compositing modes for text and shape layers
 - Local-space rectangle and ellipse alpha masks, including inverted masks
 - Per-layer Gaussian blur with premultiplied-alpha filtering and compositing
+- Per-layer additive outer glow generated from the layer alpha silhouette
 - Project validation and atomic JSON writes in the MCP layer
-- MCP tools for project creation, layer editing, transform/keyframe changes, Bezier path, blend mode, alpha mask, and Gaussian blur editing, validation, PNG preview, and MP4 export
+- MCP tools for project creation, layer editing, transform/keyframe changes, Bezier paths, blend modes, alpha masks, Gaussian blur, glow, validation, PNG preview, and MP4 export
 - Workspace-restricted file paths and explicit overwrite controls
 - Rust and Python CI workflows
 
-The renderer is an early CPU-based 2D prototype. It is not yet a full professional editor or an After Effects replacement. Audio, masks, blend modes, motion blur, GPU acceleration, radial gradients, advanced typography, 3D, and VFX are not implemented yet. The complete Claude-local-MCP workflow has not yet been manually verified.
+The renderer is an early CPU-based 2D prototype. It is not yet a full professional editor or an After Effects replacement. Audio, track mattes, feathered masks, motion blur, GPU acceleration, radial gradients, advanced typography, 3D, and a full professional VFX pipeline are not implemented yet. The complete Claude-local-MCP workflow has not yet been manually verified.
 
 ## Development priorities
 
 1. Unify project validation so Rust remains the authoritative schema implementation.
 2. Verify the complete MCP workflow from Claude.
 3. Add path tangent controls, path-following orientation, and richer animation controls.
-4. Expand compositing with track mattes, feathered masks, advanced blend modes, glow, and color effects.
+4. Expand compositing with track mattes, feathered masks, advanced blend modes, color effects, and particles.
 5. Expand into 3D, audio, and production rendering.
 
 ## Repository layout
