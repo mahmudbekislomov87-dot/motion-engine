@@ -74,6 +74,6 @@ The following example animates a title from the left toward the center while fad
 
 ## Validation
 
-Before rendering, validate the project. The core rejects invalid composition dimensions or frame rate, invalid layer intervals, invalid colors or transforms, non-positive font/shape sizes, and invalid or unsorted keyframes.
+Before rendering or editing, validate the project. The current core accepts schema version `0.2` only and rejects unsupported versions, duplicate or empty layer IDs, invalid composition dimensions or frame rate, invalid layer intervals, invalid colors or transforms, non-positive font/shape sizes, and invalid or unsorted keyframes. Layer IDs must be unique across both text and shape layers so that AI tools can address layers unambiguously.
 
 This is an early schema and may evolve. The `schema_version` field exists so future versions can be migrated explicitly.
