@@ -51,6 +51,8 @@ pub struct ModelConfig {
     pub input_price_micros_per_million: u64,
     /// USD micros per one million output tokens.
     pub output_price_micros_per_million: u64,
+    /// True only when the user has verified the pricing for this exact model.
+    pub pricing_configured: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -239,6 +241,8 @@ pub enum AiRouteError {
     PaidApprovalRequired,
     #[error("All compatible providers have reached their configured monthly budget.")]
     BudgetExceeded,
+    #[error("Pricing is not configured for a compatible model; verify model pricing before enabling requests.")]
+    PricingUnknown,
 }
 
 fn estimate_cost(model: &ModelConfig, input_tokens: u64, output_tokens: u64) -> u64 {
@@ -260,6 +264,7 @@ pub fn route_task(
     let mut missing_credentials = false;
     let mut paid_approval_missing = false;
     let mut budget_blocked = false;
+    let mut pricing_unknown = false;
 
     for provider in store.providers.iter().filter(|item| item.enabled) {
         for model in provider.models.iter().filter(|item| item.enabled) {
@@ -269,6 +274,10 @@ pub fn route_task(
             any_compatible = true;
             if !provider.credential_configured {
                 missing_credentials = true;
+                continue;
+            }
+            if !model.pricing_configured {
+                pricing_unknown = true;
                 continue;
             }
             let cost = estimate_cost(model, request.input_tokens, request.expected_output_tokens);
@@ -301,6 +310,9 @@ pub fn route_task(
         if missing_credentials && !paid_approval_missing && !budget_blocked {
             return Err(AiRouteError::MissingCredentials);
         }
+        if pricing_unknown && !budget_blocked && !paid_approval_missing {
+            return Err(AiRouteError::PricingUnknown);
+        }
         if paid_approval_missing && !budget_blocked {
             return Err(AiRouteError::PaidApprovalRequired);
         }
@@ -328,7 +340,7 @@ mod tests {
         ModelConfig {
             id: id.into(), enabled: true, capabilities,
             input_price_micros_per_million: input,
-            output_price_micros_per_million: output,
+            output_price_micros_per_million: output, pricing_configured: true,
         }
     }
 
