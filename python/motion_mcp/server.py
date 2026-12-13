@@ -21,9 +21,9 @@ mcp = FastMCP(
         "You control a local, model-independent 2D motion design engine. "
         "Create and edit project JSON with the project tools, validate it, "
         "then render it. Use unique layer IDs and workspace-relative paths. "
-        "Only text, rectangle, ellipse, 2D transforms, opacity, and basic "
-        "keyframe easing are currently implemented. Do not claim 3D, VFX, "
-        "audio, masks, or advanced compositing are implemented."
+        "Implemented features include text and shape layers, 2D transforms, "
+        "keyframes, Bezier paths, gradients, and basic layer blend modes. "
+        "Do not claim 3D, masks, audio, or advanced VFX are implemented."
     ),
 )
 
@@ -31,6 +31,7 @@ RENDER_TIMEOUT_SECONDS = 30 * 60
 SCHEMA_VERSION = "0.2"
 CHANNELS = {"x", "y", "scale_x", "scale_y", "rotation_degrees", "opacity"}
 EASINGS = {"linear", "ease_in", "ease_out", "ease_in_out"}
+BLEND_MODES = {"normal", "multiply", "screen", "add", "overlay"}
 
 
 def _workspace() -> Path:
@@ -126,6 +127,10 @@ def _validate_project(project: Any) -> None:
         end = _finite_number(layer.get("end_seconds"), f"{prefix}.end_seconds")
         if start < 0 or end <= start or end > duration:
             raise ValueError(f"{prefix} timing must be within the composition duration.")
+
+        blend_mode = layer.get("blend_mode", "normal")
+        if blend_mode not in BLEND_MODES:
+            raise ValueError(f"{prefix}.blend_mode must be one of: {', '.join(sorted(BLEND_MODES))}.")
 
         fill = layer.get("fill")
         if not isinstance(fill, dict):
@@ -300,6 +305,7 @@ def engine_capabilities() -> dict[str, list[str]]:
             "add text layers",
             "add rectangle and ellipse layers",
             "set and clear cubic Bezier motion paths",
+            "set normal, multiply, screen, add, and overlay layer blending",
             "apply and clear linear gradients on shape layers",
             "set and replace transform-channel keyframes",
             "update static layer transforms",
@@ -475,6 +481,27 @@ def clear_gradient(project_path: str, layer_id: str) -> dict[str, str]:
     layer.pop("gradient", None)
     _write_project(path, project)
     return {"status": "success", "layer_id": layer_id, "gradient": "cleared"}
+
+
+@mcp.tool()
+def set_blend_mode(
+    project_path: str,
+    layer_id: str,
+    blend_mode: str,
+) -> dict[str, str]:
+    """Set a layer blend mode: normal, multiply, screen, add, or overlay."""
+    if blend_mode not in BLEND_MODES:
+        raise ValueError(f"blend_mode must be one of: {', '.join(sorted(BLEND_MODES))}.")
+    path, project = _read_project(project_path)
+    layer = next(
+        (item for item in project["composition"]["layers"] if item["id"] == layer_id),
+        None,
+    )
+    if layer is None:
+        raise ValueError(f"Layer not found: {layer_id}")
+    layer["blend_mode"] = blend_mode
+    _write_project(path, project)
+    return {"status": "success", "layer_id": layer_id, "blend_mode": blend_mode}
 
 
 @mcp.tool()
