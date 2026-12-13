@@ -57,11 +57,14 @@ Restart Claude Desktop after installation. The installer preserves other MCP
 server entries. The engine and renderer run locally; there is no required
 Motion Engine cloud server.
 
-**Current packaging status:** the installer and release-build workflow are
-committed, but the distributable has not yet passed a Windows release build
-and end-to-end Claude Desktop test. The package is not ready to distribute
-until those checks pass. MP4 export currently requires FFmpeg on the user's
-PATH, and rendering requires a font file in the Motion Engine workspace.
+**Current packaging status (2026-12-13):** the Windows x64 package was built
+successfully in GitHub Actions, and its frozen MCP executable passed the stdio
+smoke test (initialization and required-tool discovery). The ZIP is available
+as a workflow artifact for this run, but no GitHub Release has been published
+yet, so the one-line installer cannot download a release asset yet. A real
+Claude Desktop installation and end-to-end visual render on a user's Windows
+machine are still unverified. MP4 export currently requires FFmpeg on the
+user's PATH, and rendering requires a font file in the Motion Engine workspace.
 
 ## Development priorities
 
