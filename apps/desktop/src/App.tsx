@@ -11,7 +11,7 @@ type MediaAsset = { id: string; name: string; relative_path: string; kind: "imag
 type RenderJob = { id: string; status: "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted"; stage: string; progress: number; current: number; total: number; output_path: string; message: string };
 type AiProviderKind = "gemini" | "anthropic" | "open_ai_compatible";
 type AiCapability = "text" | "vision" | "structured_output" | "tool_use" | "long_context";
-type AiModel = { id: string; enabled: boolean; capabilities: AiCapability[]; input_price_micros_per_million: number; output_price_micros_per_million: number };
+type AiModel = { id: string; enabled: boolean; capabilities: AiCapability[]; input_price_micros_per_million: number; output_price_micros_per_million: number; pricing_configured: boolean };
 type AiProvider = { id: string; kind: AiProviderKind; display_name: string; endpoint: string | null; enabled: boolean; priority: number; allow_fallback: boolean; paid_requests_approved: boolean; monthly_budget_micros: number | null; monthly_spend_micros: number; credential_configured: boolean; models: AiModel[] };
 const AI_CAPABILITIES: AiCapability[] = ["text", "vision", "structured_output", "tool_use", "long_context"];
 
@@ -40,6 +40,7 @@ function App() {
   const [providerPriority, setProviderPriority] = useState("1");
   const [providerInputPrice, setProviderInputPrice] = useState("0");
   const [providerOutputPrice, setProviderOutputPrice] = useState("0");
+  const [providerPricingConfigured, setProviderPricingConfigured] = useState(false);
   const [providerMonthlyBudget, setProviderMonthlyBudget] = useState("0");
   const [providerEnabled, setProviderEnabled] = useState(true);
   const [providerPaidApproved, setProviderPaidApproved] = useState(false);
@@ -132,7 +133,7 @@ function App() {
     setProviderId("gemini-main"); setProviderKind("gemini"); setProviderName("Google Gemini");
     setProviderEndpoint(""); setProviderModel(""); setProviderApiKey("");
     setProviderCapabilities(["text", "structured_output"]); setProviderPriority("1");
-    setProviderInputPrice("0"); setProviderOutputPrice("0"); setProviderMonthlyBudget("0");
+    setProviderInputPrice("0"); setProviderOutputPrice("0"); setProviderPricingConfigured(false); setProviderMonthlyBudget("0");
     setProviderEnabled(true); setProviderPaidApproved(false); setProviderFallback(false);
   };
 
@@ -143,6 +144,7 @@ function App() {
     setProviderPriority(String(provider.priority));
     setProviderInputPrice(String((provider.models[0]?.input_price_micros_per_million ?? 0) / 1_000_000));
     setProviderOutputPrice(String((provider.models[0]?.output_price_micros_per_million ?? 0) / 1_000_000));
+    setProviderPricingConfigured(provider.models[0]?.pricing_configured ?? false);
     setProviderMonthlyBudget(provider.monthly_budget_micros == null ? "" : String(provider.monthly_budget_micros / 1_000_000));
     setProviderEnabled(provider.enabled); setProviderPaidApproved(provider.paid_requests_approved);
     setProviderFallback(provider.allow_fallback);
@@ -170,6 +172,7 @@ function App() {
         id: modelId, enabled: true, capabilities: providerCapabilities,
         input_price_micros_per_million: Math.round(numberOrZero(providerInputPrice) * 1_000_000),
         output_price_micros_per_million: Math.round(numberOrZero(providerOutputPrice) * 1_000_000),
+        pricing_configured: providerPricingConfigured,
       }],
     };
     setProviderBusy(true); setProviderMessage("");
@@ -996,6 +999,7 @@ function App() {
                   <label>Output USD / 1M tokens<input type="number" min="0" step="0.000001" value={providerOutputPrice} onChange={(event) => setProviderOutputPrice(event.target.value)} /></label>
                   <label>Monthly budget USD<input type="number" min="0" step="0.01" value={providerMonthlyBudget} onChange={(event) => setProviderMonthlyBudget(event.target.value)} placeholder="0 = block paid use" /></label>
                 </div>
+                <label className="provider-toggle"><input type="checkbox" checked={providerPricingConfigured} onChange={(event) => setProviderPricingConfigured(event.target.checked)} />I verified the current pricing for this exact model</label>
                 <label className="provider-toggle"><input type="checkbox" checked={providerEnabled} onChange={(event) => setProviderEnabled(event.target.checked)} />Enable provider</label>
                 <label className="provider-toggle"><input type="checkbox" checked={providerPaidApproved} onChange={(event) => setProviderPaidApproved(event.target.checked)} />I approve paid API requests to this provider</label>
                 <label className="provider-toggle"><input type="checkbox" checked={providerFallback} onChange={(event) => setProviderFallback(event.target.checked)} />Allow as automatic fallback (when permitted)</label>
