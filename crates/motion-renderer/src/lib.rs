@@ -55,6 +55,8 @@ pub enum RenderError {
     FrameTooLarge,
     #[error("image asset could not be loaded: {0}")]
     Image(String),
+    #[error("video layer could not be decoded: {0}")]
+    Video(String),
 }
 
 /// Read image dimensions without decoding the full pixel buffer.
@@ -67,6 +69,61 @@ pub fn image_dimensions(path: &Path) -> Result<(u32, u32), RenderError> {
         return Err(RenderError::FrameTooLarge);
     }
     Ok((width, height))
+}
+
+fn load_video_assets(
+    project: &Project,
+    time_seconds: f64,
+    asset_root: Option<&Path>,
+    ffmpeg_path: Option<&Path>,
+) -> Result<HashMap<String, DecodedImage>, RenderError> {
+    let active = project.composition.layers.iter().filter_map(|layer| {
+        if let Layer::Video(video) = layer {
+            if time_seconds >= video.start_seconds && time_seconds < video.end_seconds {
+                Some(video)
+            } else { None }
+        } else { None }
+    }).collect::<Vec<_>>();
+    if active.is_empty() { return Ok(HashMap::new()); }
+    let ffmpeg = ffmpeg_path.ok_or_else(|| RenderError::Video(
+        "FFmpeg path is required to decode video layers".into(),
+    ))?;
+    let root = asset_root.ok_or_else(|| RenderError::Video(
+        "project folder is required to resolve video assets".into(),
+    ))?.canonicalize().map_err(|error| RenderError::Video(error.to_string()))?;
+    let mut cache = HashMap::new();
+    for video in active {
+        let path = root.join(&video.source).canonicalize()
+            .map_err(|error| RenderError::Video(format!("{} ({error})", video.source)))?;
+        if !path.starts_with(&root) {
+            return Err(RenderError::Video("video asset resolves outside the project folder".into()));
+        }
+        let source_time = video.source_in_seconds
+            + (time_seconds - video.start_seconds) * video.playback_rate;
+        let output = Command::new(ffmpeg)
+            .arg("-hide_banner").arg("-loglevel").arg("error")
+            .arg("-ss").arg(format!("{source_time:.6}"))
+            .arg("-i").arg(&path)
+            .arg("-frames:v").arg("1")
+            .arg("-f").arg("image2pipe").arg("-vcodec").arg("png").arg("pipe:1")
+            .output().map_err(RenderError::FfmpegStart)?;
+        if !output.status.success() || output.stdout.is_empty() {
+            return Err(RenderError::Video(format!(
+                "could not decode frame from {}: {}",
+                path.display(), String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+        let decoded = image::load_from_memory(&output.stdout)
+            .map_err(|error| RenderError::Video(format!("decoded frame is invalid: {error}")))?
+            .to_rgba8();
+        let (width, height) = decoded.dimensions();
+        let count = (width as usize).checked_mul(height as usize).ok_or(RenderError::FrameTooLarge)?;
+        if width == 0 || height == 0 || count > 40_000_000 { return Err(RenderError::FrameTooLarge); }
+        cache.insert(video.id.clone(), DecodedImage {
+            width: width as usize, height: height as usize, rgba: decoded.into_raw(),
+        });
+    }
+    Ok(cache)
 }
 
 fn load_image_assets(
@@ -129,13 +186,26 @@ pub fn render_frame_with_assets(
     asset_root: Option<&Path>,
     options: RenderOptions,
 ) -> Result<Vec<u8>, RenderError> {
+    render_frame_with_media(project, time_seconds, font_path, asset_root, None, options)
+}
+
+/// Render a frame with optional FFmpeg decoding for active video layers.
+pub fn render_frame_with_media(
+    project: &Project,
+    time_seconds: f64,
+    font_path: &Path,
+    asset_root: Option<&Path>,
+    ffmpeg_path: Option<&Path>,
+    options: RenderOptions,
+) -> Result<Vec<u8>, RenderError> {
     project.validate()?;
     if !time_seconds.is_finite() {
         return Err(RenderError::InvalidFrameRate);
     }
     let font = load_font(font_path)?;
     let image_cache = load_image_assets(project, asset_root)?;
-    render_frame_with_font(project, time_seconds, &font, &image_cache, options)
+    let video_cache = load_video_assets(project, time_seconds, asset_root, ffmpeg_path)?;
+    render_frame_with_font(project, time_seconds, &font, &image_cache, &video_cache, options)
 }
 
 fn load_font(font_path: &Path) -> Result<Font, RenderError> {
@@ -149,6 +219,7 @@ fn render_frame_with_font(
     time_seconds: f64,
     font: &Font,
     image_cache: &HashMap<String, DecodedImage>,
+    video_cache: &HashMap<String, DecodedImage>,
     options: RenderOptions,
 ) -> Result<Vec<u8>, RenderError> {
     let width = project.composition.width as usize;
@@ -168,7 +239,7 @@ fn render_frame_with_font(
         match layer {
             Layer::Text(text) => text.track_matte.as_ref().map(|matte| matte.source_layer_id.as_str()),
             Layer::Shape(shape) => shape.track_matte.as_ref().map(|matte| matte.source_layer_id.as_str()),
-            Layer::Image(_) => None,
+            Layer::Image(_) | Layer::Video(_) => None,
         }
     }).collect();
 
@@ -178,7 +249,7 @@ fn render_frame_with_font(
     for source_id in &matte_source_ids {
         if let Some(source_layer) = project.composition.layers.iter().find(|layer| layer_id(layer) == *source_id) {
             let source_pixels = if layer_is_active(source_layer, time_seconds) {
-                render_layer_pixels(source_layer, time_seconds, font, image_cache, width, height, byte_count)?
+                render_layer_pixels(source_layer, time_seconds, font, image_cache, video_cache, width, height, byte_count)?
             } else {
                 vec![0_u8; byte_count]
             };
@@ -191,7 +262,7 @@ fn render_frame_with_font(
             continue;
         }
         let mut layer_pixels = render_layer_pixels(
-            layer, time_seconds, font, image_cache, width, height, byte_count,
+            layer, time_seconds, font, image_cache, video_cache, width, height, byte_count,
         )?;
         let matte = layer_track_matte(layer);
         if let Some(matte) = matte {
@@ -216,6 +287,7 @@ fn layer_id(layer: &Layer) -> &str {
         Layer::Text(text) => &text.id,
         Layer::Shape(shape) => &shape.id,
         Layer::Image(image) => &image.id,
+        Layer::Video(video) => &video.id,
     }
 }
 
@@ -224,6 +296,7 @@ fn layer_is_active(layer: &Layer, time_seconds: f64) -> bool {
         Layer::Text(text) => time_seconds >= text.start_seconds && time_seconds < text.end_seconds,
         Layer::Shape(shape) => time_seconds >= shape.start_seconds && time_seconds < shape.end_seconds,
         Layer::Image(image) => time_seconds >= image.start_seconds && time_seconds < image.end_seconds,
+        Layer::Video(video) => time_seconds >= video.start_seconds && time_seconds < video.end_seconds,
     }
 }
 
@@ -231,7 +304,7 @@ fn layer_track_matte(layer: &Layer) -> Option<&TrackMatte> {
     match layer {
         Layer::Text(text) => text.track_matte.as_ref(),
         Layer::Shape(shape) => shape.track_matte.as_ref(),
-        Layer::Image(_) => None,
+        Layer::Image(_) | Layer::Video(_) => None,
     }
 }
 
@@ -240,6 +313,7 @@ fn layer_effects(layer: &Layer) -> (f64, f64, Option<DropShadow>, BlendMode) {
         Layer::Text(text) => (text.blur_radius, text.glow_radius, text.drop_shadow, text.blend_mode),
         Layer::Shape(shape) => (shape.blur_radius, shape.glow_radius, shape.drop_shadow, shape.blend_mode),
         Layer::Image(image) => (0.0, 0.0, None, image.blend_mode),
+        Layer::Video(video) => (0.0, 0.0, None, video.blend_mode),
     }
 }
 
@@ -248,6 +322,7 @@ fn render_layer_pixels(
     time_seconds: f64,
     font: &Font,
     image_cache: &HashMap<String, DecodedImage>,
+    video_cache: &HashMap<String, DecodedImage>,
     width: usize,
     height: usize,
     byte_count: usize,
@@ -281,6 +356,16 @@ fn render_layer_pixels(
                 &mut pixels, width, height, &decoded.rgba,
                 decoded.width, decoded.height,
                 image.width, image.height, transform, image.blend_mode,
+            );
+        }
+        Layer::Video(video) => {
+            let decoded = video_cache.get(&video.id)
+                .ok_or_else(|| RenderError::Video(format!("video frame was not decoded for layer {}", video.id)))?;
+            let transform = video.animation.evaluate(time_seconds, video.transform);
+            draw_image(
+                &mut pixels, width, height, &decoded.rgba,
+                decoded.width, decoded.height,
+                video.width, video.height, transform, video.blend_mode,
             );
         }
     }
@@ -441,7 +526,8 @@ pub fn export_mp4_with_assets(
     for frame_index in 0..frame_count {
         let time = frame_index as f64 / project.composition.fps;
         let frame_path = temp_dir.path().join(format!("frame_{frame_index:06}.png"));
-        let pixels = render_frame_with_font(project, time, &font, &image_cache, options)?;
+        let video_cache = load_video_assets(project, time, asset_root, Some(ffmpeg_path))?;
+        let pixels = render_frame_with_font(project, time, &font, &image_cache, &video_cache, options)?;
         write_png(&pixels, project.composition.width, project.composition.height, &frame_path)?;
     }
 
