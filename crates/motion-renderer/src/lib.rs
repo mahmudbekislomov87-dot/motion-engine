@@ -4,7 +4,7 @@
 //! yet a GPU renderer or a full professional compositing pipeline.
 
 use fontdue::{Font, FontSettings};
-use motion_core::{Color, Layer, Project, ShapeKind, Transform};
+use motion_core::{Color, Layer, LinearGradient, Project, ShapeKind, Transform};
 use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
@@ -108,7 +108,7 @@ fn render_frame_with_font(
                 let transform = shape.animation.evaluate(time_seconds, shape.transform);
                 draw_shape(
                     &mut pixels, width, height, shape.width, shape.height,
-                    &shape.shape, shape.fill, transform,
+                    &shape.shape, shape.fill, shape.gradient.as_ref(), transform,
                 );
             }
         }
@@ -210,6 +210,7 @@ fn draw_shape(
     shape_height: f64,
     kind: &ShapeKind,
     color: Color,
+    gradient: Option<&LinearGradient>,
     transform: Transform,
 ) {
     if transform.opacity <= 0.0 || transform.scale_x == 0.0 || transform.scale_y == 0.0 {
@@ -240,8 +241,11 @@ fn draw_shape(
                 }
             };
             if inside {
+                let pixel_color = gradient
+                    .map(|value| sample_linear_gradient(value, local_x, local_y, half_w, half_h))
+                    .unwrap_or(color);
                 blend_pixel(
-                    pixels, width, x, y, color,
+                    pixels, width, x, y, pixel_color,
                     transform.opacity,
                 );
             }
@@ -299,6 +303,29 @@ fn draw_text(
             }
         }
         cursor_x += metrics.advance_width as f64;
+    }
+}
+
+fn sample_linear_gradient(
+    gradient: &LinearGradient,
+    local_x: f64,
+    local_y: f64,
+    half_w: f64,
+    half_h: f64,
+) -> Color {
+    let (sin, cos) = gradient.angle_degrees.to_radians().sin_cos();
+    let radius = cos.abs() * half_w + sin.abs() * half_h;
+    if radius <= f64::EPSILON {
+        return gradient.start;
+    }
+    let projected = local_x * cos + local_y * sin;
+    let t = ((projected / radius) + 1.0) * 0.5;
+    let t = t.clamp(0.0, 1.0);
+    Color {
+        r: gradient.start.r + (gradient.end.r - gradient.start.r) * t,
+        g: gradient.start.g + (gradient.end.g - gradient.start.g) * t,
+        b: gradient.start.b + (gradient.end.b - gradient.start.b) * t,
+        a: gradient.start.a + (gradient.end.a - gradient.start.a) * t,
     }
 }
 
@@ -364,6 +391,7 @@ mod tests {
             4.0,
             &ShapeKind::Rectangle,
             Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 },
+            None,
             Transform { x: 5.0, y: 5.0, ..Transform::default() },
         );
         let center = (5 * 10 + 5) * 4;
@@ -382,6 +410,7 @@ mod tests {
             4.0,
             &ShapeKind::Ellipse,
             Color::default(),
+            None,
             Transform { x: 5.0, y: 5.0, opacity: 0.0, ..Transform::default() },
         );
         assert!(pixels.iter().all(|value| *value == 0));
