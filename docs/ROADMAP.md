@@ -65,12 +65,16 @@ Status marks indicate code currently present in the repository; they do not impl
 
 ## Milestone 4 — AI Provider Manager and AI Director
 
-- [ ] Provider-independent AI interface and adapter architecture
-- [ ] Provider manager for user-configured services and compatible endpoints
-- [ ] Secure local credential storage; never store secrets in project files or repository
-- [ ] Model capability registry and task-based model selection
-- [ ] User-controlled routing, fallback, per-provider limits, and spending caps
-- [ ] Explicit consent before paid requests or budget/permission boundary changes
+- [x] Provider-independent Rust crate and typed provider/model configuration
+- [x] Provider settings UI for Gemini, Anthropic, and OpenAI-compatible endpoint metadata
+- [x] Secure local credential storage through the OS credential vault; secrets are not stored in project files or settings JSON
+- [x] Model capability registry and task-based route selection
+- [x] User-controlled priority, fallback eligibility, per-provider monthly budget, and cost estimation
+- [x] Explicit paid-request approval gate; routing blocks unknown model pricing until verified
+- [x] Gemini, Anthropic Messages, and OpenAI-compatible request payload builders
+- [x] Normalize generated text and provider-reported token usage metadata
+- [ ] Bounded asynchronous HTTP transport, timeouts, cancellation, response-size limits, and live connection tests
+- [ ] Live usage accounting and monthly budget-period reset
 - [ ] Project-aware context: selected objects, timeline ranges, assets, settings, and render state
 - [ ] Natural-language brief to structured creative plan
 - [ ] Typed engine command layer shared by AI and manual operations
