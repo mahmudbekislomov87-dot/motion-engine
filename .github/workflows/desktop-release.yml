@@ -47,6 +47,11 @@ jobs:
           if (-not (Test-Path dist/motion-engine-mcp)) { throw "PyInstaller did not create the expected output directory." }
           Copy-Item target/release/motion-render.exe dist/motion-engine-mcp/motion-render.exe
 
+      - name: Smoke-test frozen MCP server
+        shell: pwsh
+        run: |
+          python packaging/windows/smoke_test.py dist/motion-engine-mcp/motion-engine-mcp.exe
+
       - name: Create distributable archive
         shell: pwsh
         run: |
