@@ -6,6 +6,90 @@ use base64::Engine as _;
 use std::fs;
 use std::path::PathBuf;
 
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+struct MediaAsset {
+    id: String,
+    name: String,
+    relative_path: String,
+    kind: String,
+    size_bytes: u64,
+}
+
+fn media_folder(project_path: &str) -> Result<PathBuf, String> {
+    let project = PathBuf::from(project_path);
+    if project.extension().and_then(|value| value.to_str()) != Some("motionproj") {
+        return Err("Save the project as a .motionproj file before importing media.".into());
+    }
+    let parent = project.parent().filter(|path| !path.as_os_str().is_empty())
+        .ok_or_else(|| "Project folder could not be resolved.".to_string())?;
+    let stem = project.file_stem().and_then(|value| value.to_str())
+        .ok_or_else(|| "Project filename is invalid.".to_string())?;
+    Ok(parent.join(format!("{stem}.assets")))
+}
+
+fn media_kind(extension: &str) -> Option<&'static str> {
+    match extension.to_ascii_lowercase().as_str() {
+        "png" | "jpg" | "jpeg" | "webp" | "bmp" | "gif" | "tif" | "tiff" => Some("image"),
+        "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" => Some("video"),
+        "mp3" | "wav" | "flac" | "aac" | "ogg" | "m4a" => Some("audio"),
+        "ttf" | "otf" | "woff" | "woff2" => Some("font"),
+        _ => None,
+    }
+}
+
+fn read_media_manifest(folder: &PathBuf) -> Result<Vec<MediaAsset>, String> {
+    let manifest = folder.join("media.json");
+    if !manifest.exists() { return Ok(Vec::new()); }
+    let bytes = fs::read(manifest).map_err(|error| format!("Could not read media manifest: {error}"))?;
+    serde_json::from_slice(&bytes).map_err(|error| format!("Media manifest is invalid: {error}"))
+}
+
+#[tauri::command]
+fn import_project_media(file_paths: Vec<String>, project_path: String) -> Result<Vec<MediaAsset>, String> {
+    if file_paths.is_empty() { return Ok(read_media_manifest(&media_folder(&project_path)?)?); }
+    let folder = media_folder(&project_path)?;
+    fs::create_dir_all(&folder).map_err(|error| format!("Could not create project assets folder: {error}"))?;
+    let mut assets = read_media_manifest(&folder)?;
+    for source_text in file_paths {
+        let source = PathBuf::from(source_text);
+        if !source.is_file() { return Err(format!("Media file does not exist: {}", source.display())); }
+        let extension = source.extension().and_then(|value| value.to_str())
+            .ok_or_else(|| format!("File has no supported extension: {}", source.display()))?;
+        let kind = media_kind(extension).ok_or_else(|| format!("Unsupported media type: .{extension}"))?;
+        let metadata = fs::metadata(&source).map_err(|error| format!("Could not inspect media file: {error}"))?;
+        if metadata.len() > 2 * 1024 * 1024 * 1024 {
+            return Err(format!("Media file exceeds the 2 GB import limit: {}", source.display()));
+        }
+        let original_name = source.file_name().and_then(|value| value.to_str()).unwrap_or("media");
+        let safe_stem = source.file_stem().and_then(|value| value.to_str()).unwrap_or("media")
+            .chars().map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' })
+            .collect::<String>();
+        let unique = format!("{}_{}.{}", safe_stem, std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos(), extension);
+        let destination = folder.join(&unique);
+        fs::copy(&source, &destination).map_err(|error| format!("Could not copy {}: {error}", source.display()))?;
+        assets.push(MediaAsset {
+            id: format!("media-{}", assets.len() + 1),
+            name: original_name.to_string(),
+            relative_path: format!("{}.assets/{}", PathBuf::from(&project_path).file_stem()
+                .and_then(|value| value.to_str()).unwrap_or("project"), unique),
+            kind: kind.to_string(),
+            size_bytes: metadata.len(),
+        });
+    }
+    let manifest = serde_json::to_vec_pretty(&assets)
+        .map_err(|error| format!("Could not serialize media manifest: {error}"))?;
+    fs::write(folder.join("media.json"), manifest)
+        .map_err(|error| format!("Could not save media manifest: {error}"))?;
+    Ok(assets)
+}
+
+#[tauri::command]
+fn list_project_media(project_path: String) -> Result<Vec<MediaAsset>, String> {
+    let folder = media_folder(&project_path)?;
+    read_media_manifest(&folder)
+}
+
 #[tauri::command]
 fn engine_status() -> serde_json::Value {
     serde_json::json!({
@@ -206,6 +290,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             engine_status,
+            import_project_media,
+            list_project_media,
             validate_project,
             save_project,
             load_project,
