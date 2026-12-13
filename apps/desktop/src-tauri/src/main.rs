@@ -1384,6 +1384,7 @@ mod ai_edit_plan_tests {
         let project: Project = serde_json::from_str(&preview.project_json).unwrap();
         project.validate().unwrap();
         assert_eq!(project.composition.layers.len(), 1);
+        assert_eq!(preview.affected_layer_ids, vec!["fenced-title"]);
     }
 
     #[test]
