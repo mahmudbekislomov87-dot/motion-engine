@@ -1,0 +1,51 @@
+{
+  "schema_version": "0.2",
+  "name": "Motion Engine — Feathered Mask Example",
+  "composition": {
+    "width": 1280,
+    "height": 720,
+    "fps": 30,
+    "duration_seconds": 4,
+    "layers": [
+      {
+        "kind": "shape",
+        "id": "background",
+        "shape": "rectangle",
+        "width": 1280,
+        "height": 720,
+        "fill": {"r": 0.025, "g": 0.035, "b": 0.07, "a": 1},
+        "start_seconds": 0,
+        "end_seconds": 4,
+        "transform": {
+          "x": 640, "y": 360, "scale_x": 1, "scale_y": 1,
+          "rotation_degrees": 0, "opacity": 1
+        },
+        "animation": {}
+      },
+      {
+        "kind": "shape",
+        "id": "feathered-color-panel",
+        "shape": "rectangle",
+        "width": 680,
+        "height": 440,
+        "fill": {"r": 0.08, "g": 0.72, "b": 0.84, "a": 1},
+        "start_seconds": 0,
+        "end_seconds": 4,
+        "transform": {
+          "x": 640, "y": 360, "scale_x": 1, "scale_y": 1,
+          "rotation_degrees": 0, "opacity": 1
+        },
+        "animation": {},
+        "mask": {
+          "shape": "ellipse",
+          "x": 0,
+          "y": 0,
+          "width": 560,
+          "height": 340,
+          "inverted": false,
+          "feather": 48
+        }
+      }
+    ]
+  }
+}
