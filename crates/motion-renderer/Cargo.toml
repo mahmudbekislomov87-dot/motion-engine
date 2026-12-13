@@ -1,0 +1,12 @@
+[package]
+name = "motion-renderer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "CPU 2D preview and frame renderer for Motion Engine"
+
+[dependencies]
+motion-core = { path = "../motion-core" }
+fontdue = "0.9"
+png = "0.17"
+tempfile = "3"
