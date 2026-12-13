@@ -2,94 +2,111 @@
 
 ## Product definition
 
-Motion Engine is an approachable, AI-assisted creative studio for motion design, animation, compositing, and video production.
+Motion Engine is a **professional motion-design, animation, VFX, compositing, and video-production studio with deeply integrated AI assistance**.
 
-It is **not an After Effects clone**. Its goal is to make high-quality motion design understandable and practical for people who have never studied a professional editor, while preserving enough depth for experienced creators.
+The ambition is not to reproduce After Effects screen-for-screen. It is to build a powerful creative system that can compete in professional capability while being substantially easier to operate because users can delegate complex workflows to AI.
 
-The product should make the user's creative intent the starting point—not the software's internal terminology.
+The product must not be simplified into a limited beginner editor. Professional depth is a core requirement. AI makes that depth more accessible; it does not replace or remove it.
 
 ## Product promise
 
-A first-time user should be able to describe or choose what they want, get a strong editable result, understand the next useful action, and export without having to learn a complex editing workflow first.
+A creator can work in either of two ways at any time:
+- **Direct control:** use the full professional toolset, timeline, layers, parameters, effects, compositing, cameras, and render controls.
+- **AI-directed creation:** describe an intended result in natural language and let an AI assistant construct or modify the project using the same underlying professional tools.
 
-Experienced users must still be able to inspect and control the underlying project in detail.
+The user can move freely between these approaches inside one application and one editable project.
 
-## Non-negotiable principles
+## Core principles
 
-1. **Intent before tools.** Start from outcomes such as “animate this title”, “make this photo move”, or “create a product intro”, not from a wall of technical controls.
-2. **Simple by default, deep on demand.** Keep frequent, task-relevant controls visible. Reveal specialist controls in a clear, reversible way. Never remove capability merely to make the interface look simple.
-3. **AI is optional, not mandatory.** Every core editing workflow must remain usable manually. No account, cloud service, or AI provider should be required to open, edit, save, or render a project.
-4. **AI proposes; the user decides.** AI-generated edits must be previewable, explainable, editable, and reversible. Destructive or costly actions require explicit confirmation.
-5. **Editable outcomes.** AI should create ordinary project objects, layers, keyframes, effects, and media references—not flatten every result into an opaque video.
-6. **Sensible defaults.** Choose useful starting values and presets so users do not need to understand technical parameters before making progress.
-7. **Progressive learning.** Teach controls in context, at the moment they become useful. Avoid forcing users through long tutorials before they can create something.
-8. **Honest feedback.** Show what is rendering, what is incomplete, what failed, and what quality or performance trade-offs are active.
-9. **Local-first foundation.** Projects and core editing/rendering should work locally. Remote AI and cloud rendering are optional integrations.
-10. **Performance for real hardware.** Design previews, caching, proxies, and rendering for ordinary computers as well as powerful workstations.
+1. **Professional capability first.** Build a serious creative engine for 2D/3D motion graphics, animation, VFX, compositing, audio, and production rendering.
+2. **AI is deeply integrated.** AI should understand project structure and operate real engine capabilities—not merely give tutorials or generate flattened video files.
+3. **Direct control always remains.** Every important AI-created element must be inspectable and editable manually. All professional tools remain available without AI.
+4. **One project, two ways to work.** AI-directed and manual workflows operate on the same scene graph, timeline, assets, effects, and project format.
+5. **AI proposes and executes with permission.** Users can inspect plans and changes, approve them, refine them, or undo them. High-impact, destructive, external, or paid actions require appropriate confirmation.
+6. **Provider independence.** Support multiple AI providers and models through adapters. Users choose providers, models, routing rules, and limits. No silent paid fallback.
+7. **No mandatory cloud dependency.** Project editing and local rendering should work without a Motion Engine account, cloud server, or AI subscription. Remote AI is an optional capability.
+8. **Professional output, not opaque output.** AI should create editable scenes, objects, keyframes, materials, effects, masks, and compositions—not only a final flattened render.
+9. **Usability through intelligence.** The application becomes easier to use because AI can interpret intent, configure complex tools, diagnose problems, and automate repetitive work—not because professional controls are removed.
+10. **Reliable and transparent operation.** Show progress, resource use, render state, provider usage, errors, and quality trade-offs clearly.
 
-## Experience model
+## Interaction model
 
-### Create mode (default)
+### Unified professional workspace
 
-For first-time and casual users:
-- Start with a goal, template, imported media, or a plain-language instruction.
-- Offer a small number of clear next steps.
-- Use visual controls, direct manipulation, and task-specific presets.
-- Explain unfamiliar terms in plain language.
-- Keep advanced controls out of the way, but make their location discoverable.
-- Show a live or clearly labeled preview of the expected result.
+The main application is a complete professional studio:
+- Composition and scene viewer
+- Timeline, layers, tracks, keyframes, and graph editing
+- Object, transform, camera, lighting, and material controls
+- Effects, masks, compositing, and render graph
+- Media and asset management
+- Audio and video workflows
+- Render queue, export profiles, and diagnostics
+- AI Director integrated into the workspace
 
-### Studio mode
+The AI assistant is not a separate simplified editor. It works on the active project and can reference selected layers, timeline ranges, assets, effects, and scene context.
 
-For users who want direct control:
-- Expose the full timeline, layer stack, keyframes, effects, masks, compositing, and detailed properties.
-- Preserve deterministic, editable project data.
-- Support precise numeric controls, shortcuts, and repeatable workflows.
-- Allow users to switch back to Create mode without losing work.
+### AI Director
 
-Create mode and Studio mode are two views over the same project and engine—not separate editors or incompatible file formats.
+Users can request outcomes in natural language, for example:
+- “Create a polished 3D product reveal with a slow camera orbit and soft studio lighting.”
+- “Make this title enter with a spring motion, then settle precisely on the beat.”
+- “Track this subject and add a subtle glow that follows it.”
+- “Optimize this composition for a vertical social video without cropping the logo.”
 
-## AI interaction contract
+The AI should:
+1. Understand the project and the user's goal.
+2. Identify required assets, tools, and operations.
+3. Produce a structured plan with relevant settings and expected changes.
+4. Ask for clarification or permission when necessary.
+5. Execute validated engine commands.
+6. Show the result and explain important changes.
+7. Keep every generated element editable and undoable.
 
-- AI can interpret natural-language goals, suggest a plan, create or modify project elements, and explain its changes.
-- Before applying a multi-step change, show a concise plan and the affected elements.
-- Provide Apply, edit/refine, and Cancel choices; support undo after application.
-- Do not silently switch to a paid provider, exceed a user-defined budget, or make an external request without the required permission.
-- Provider credentials must never be committed to the repository or stored in project files.
-- Validate every AI-produced action against the same project schema and command rules as manual edits.
-- Treat media, prompts, imported project content, and model output as untrusted input.
+For safe, explicitly authorized low-risk workflows, users may enable faster execution. The application must still respect configured permissions, budgets, and undo/recovery safeguards.
 
-## UX rules
+### Manual professional workflow
 
-- One primary action per task view.
-- Show essential controls first; put genuinely occasional controls in a clearly named “More settings” or task-specific advanced section.
-- Keep disclosure shallow and reversible; do not bury common actions because they are technically complex.
-- Prefer direct manipulation and meaningful visual feedback over requiring users to memorize parameter names.
-- Use plain-language labels; show technical terminology as supporting detail where useful.
-- Make errors actionable: explain what happened, what can be done, and whether user work is safe.
-- Do not make the Create mode a crippled demo. Its common workflows must produce real editable projects.
+Every AI-operated capability should have a corresponding direct-control path where practical. Users must be able to create, inspect, adjust, and render projects without an AI provider. Advanced controls are not hidden behind an AI-only interface.
+
+## AI provider and spending contract
+
+- Provider adapters should support multiple services and compatible endpoints.
+- API keys must be stored securely on the user's device and must never be committed to source control, logs, or project files.
+- Users choose which providers/models are enabled and what tasks each may handle.
+- Routing and fallback rules must be visible and user-configurable.
+- Never silently switch to a paid provider, make a paid request, or exceed a configured limit.
+- Show estimated or known usage/cost where provider data makes that possible; distinguish estimates from actual charges.
+- AI-generated commands and imported content are untrusted. Validate every action against engine schemas, permissions, and path-safety rules.
+
+## Architecture implications
+
+- The project model must represent professional editable content and remain deterministic and versioned.
+- AI should operate through a typed, validated command/API layer shared with manual UI operations.
+- Renderer architecture should allow CPU fallback and future GPU acceleration.
+- 2D, 3D, compositing, media, and audio systems should be modular and testable.
+- MCP, SDKs, and APIs are integrations around the product—not substitutes for the native desktop studio.
+- No single AI provider should be a hard dependency of the engine.
 
 ## Quality gates
 
-A feature is not “done” merely because its code exists. It should meet these checks:
-- The primary workflow works end to end.
-- Inputs are validated and failures are handled.
-- Undo/redo or another safe recovery path exists where appropriate.
-- The UI communicates progress and state.
-- The feature has automated tests where practical and a documented manual test path.
-- It works without an AI provider unless the feature is explicitly an AI integration.
-- Documentation describes current limitations honestly.
+A feature is not complete merely because code exists. It should have:
+- A working end-to-end workflow.
+- Validation and safe error handling.
+- Undo/recovery for meaningful project changes.
+- Clear progress and state reporting.
+- Automated tests where practical and documented manual test steps.
+- A usable manual path when it is a core creative capability.
+- Honest documentation of current limitations and hardware requirements.
 
 ## Success measures
 
-Measure product quality by:
-- Time from first launch to first successful exported result.
-- Percentage of new users who complete a simple motion-design task without external instruction.
-- Number of decisions and unexplained technical terms in common workflows.
-- How easily a user can refine an AI result manually.
-- Export reliability, preview responsiveness, and project recovery.
-- Whether advanced users can reach precise controls without obstructing beginners.
+- Professional quality and range of editable results.
+- Time and number of steps needed to achieve a complex creative goal.
+- How reliably AI can operate the real project without corrupting it.
+- How easily users can refine AI-created work manually.
+- Preview responsiveness, render reliability, and project recovery.
+- Provider choice, transparent spending, and absence of unexpected paid usage.
 
 ## Scope boundary
 
-The long-term ambition includes advanced 2D/3D motion design, VFX, compositing, audio, and extensibility. Do not chase feature count at the expense of the core promise: **make creation feel obvious, keep the result editable, and reveal complexity only when it is useful.**
+The long-term scope includes advanced 2D and 3D motion graphics, VFX, tracking, compositing, audio, production rendering, and extensibility. Do not trade away professional depth for a superficially simple interface. **The differentiator is professional power made easier to use through AI, with full manual control always available.**
