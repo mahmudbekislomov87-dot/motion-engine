@@ -6,7 +6,7 @@ type Panel = "media" | "effects" | "text";
 type EngineStatus = { name: string; renderer: string; available: boolean; projectSchema: string };
 type Layer = { id: number; name: string; kind: "Text" | "Shape" | "Image"; color: string };
 type TransformKey = "x" | "y" | "scale_x" | "scale_y" | "rotation_degrees" | "opacity";
-type ProjectLayer = Record<string, any> & { kind: "text" | "shape"; transform: Record<string, number> };
+type ProjectLayer = Record<string, any> & { kind: "text" | "shape" | "image"; transform: Record<string, number> };
 type MediaAsset = { id: string; name: string; relative_path: string; kind: "image" | "video" | "audio" | "font"; size_bytes: number };
 
 const initialProject = {
