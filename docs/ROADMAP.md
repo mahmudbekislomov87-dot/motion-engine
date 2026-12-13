@@ -80,7 +80,7 @@
 - [x] Add sequential multi-job render queue with per-job progress and cancellation
 - [x] Reorder queued jobs and remove completed/failed/cancelled jobs
 - [x] Persist queue requests beside the project and restore waiting jobs after reopening
-- [x] Detect active jobs interrupted by app shutdown; manual requeue required (mid-render resume is not supported)
+- [x] Detect active jobs interrupted by app shutdown and provide one-click requeue from frame 1 (mid-render resume is not supported)
 - [x] Add Draft, Standard, High and Maximum H.264 encoding quality presets
 - [ ] Add multi-provider AI manager with explicit approval and spending limits
 
