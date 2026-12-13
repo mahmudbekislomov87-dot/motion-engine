@@ -69,7 +69,7 @@ fn import_project_media(file_paths: Vec<String>, project_path: String) -> Result
         let destination = folder.join(&unique);
         fs::copy(&source, &destination).map_err(|error| format!("Could not copy {}: {error}", source.display()))?;
         assets.push(MediaAsset {
-            id: format!("media-{}", assets.len() + 1),
+            id: format!("media-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()),
             name: original_name.to_string(),
             relative_path: format!("{}.assets/{}", PathBuf::from(&project_path).file_stem()
                 .and_then(|value| value.to_str()).unwrap_or("project"), unique),
@@ -79,8 +79,16 @@ fn import_project_media(file_paths: Vec<String>, project_path: String) -> Result
     }
     let manifest = serde_json::to_vec_pretty(&assets)
         .map_err(|error| format!("Could not serialize media manifest: {error}"))?;
-    fs::write(folder.join("media.json"), manifest)
-        .map_err(|error| format!("Could not save media manifest: {error}"))?;
+    let manifest_path = folder.join("media.json");
+    let temporary_path = folder.join("media.json.tmp");
+    fs::write(&temporary_path, manifest)
+        .map_err(|error| format!("Could not write temporary media manifest: {error}"))?;
+    if manifest_path.exists() {
+        fs::remove_file(&manifest_path)
+            .map_err(|error| format!("Could not replace media manifest: {error}"))?;
+    }
+    fs::rename(&temporary_path, &manifest_path)
+        .map_err(|error| format!("Could not finalize media manifest: {error}"))?;
     Ok(assets)
 }
 
@@ -88,6 +96,35 @@ fn import_project_media(file_paths: Vec<String>, project_path: String) -> Result
 fn list_project_media(project_path: String) -> Result<Vec<MediaAsset>, String> {
     let folder = media_folder(&project_path)?;
     read_media_manifest(&folder)
+}
+
+#[tauri::command]
+fn delete_project_media(asset_id: String, project_path: String) -> Result<Vec<MediaAsset>, String> {
+    let folder = media_folder(&project_path)?;
+    let mut assets = read_media_manifest(&folder)?;
+    let index = assets.iter().position(|asset| asset.id == asset_id)
+        .ok_or_else(|| "Media asset was not found in this project.".to_string())?;
+    let asset = assets.remove(index);
+    let file_name = PathBuf::from(&asset.relative_path).file_name()
+        .ok_or_else(|| "Media asset path is invalid.".to_string())?;
+    let media_file = folder.join(file_name);
+    if media_file.exists() {
+        fs::remove_file(&media_file)
+            .map_err(|error| format!("Could not remove media file: {error}"))?;
+    }
+    let manifest = serde_json::to_vec_pretty(&assets)
+        .map_err(|error| format!("Could not serialize media manifest: {error}"))?;
+    let manifest_path = folder.join("media.json");
+    let temporary_path = folder.join("media.json.tmp");
+    fs::write(&temporary_path, manifest)
+        .map_err(|error| format!("Could not write temporary media manifest: {error}"))?;
+    if manifest_path.exists() {
+        fs::remove_file(&manifest_path)
+            .map_err(|error| format!("Could not replace media manifest: {error}"))?;
+    }
+    fs::rename(&temporary_path, &manifest_path)
+        .map_err(|error| format!("Could not finalize media manifest: {error}"))?;
+    Ok(assets)
 }
 
 #[tauri::command]
@@ -291,7 +328,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             engine_status,
             import_project_media,
-            list_project_media,
+            list_project_media,\n            delete_project_media,
             validate_project,
             save_project,
             load_project,
