@@ -1,11 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use motion_core::{Layer, Project};
-use motion_renderer::{export_mp4_with_assets, image_dimensions, render_frame_with_media, render_png_with_media, RenderOptions};
+use motion_renderer::{export_mp4_with_assets, image_dimensions, render_frame_with_media_cached, render_png_with_media, RenderOptions, VideoFrameCache};
 use base64::Engine as _;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::Mutex;
+use tauri::State;
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 struct MediaAsset {
@@ -206,7 +208,7 @@ fn engine_status() -> serde_json::Value {
             "validated project file open and save",
             "portable project media import, listing and removal",
             "still image layers with transform animation and PNG preview",
-            "video clip layers with FFmpeg frame decoding and MP4 compositing",
+            "video clip layers with FFmpeg frame decoding, bounded preview frame caching and MP4 compositing",
             "audio clips with trim, source offset, playback speed, volume, fades and FFmpeg mixing",
             "audio waveform analysis with FFmpeg",
             "PNG composition frame preview",
@@ -217,7 +219,8 @@ fn engine_status() -> serde_json::Value {
             "GPU acceleration is not implemented",
             "real-time audio playback and waveform caching are not implemented",
             "audio streams embedded in video clips are not automatically extracted",
-            "video frame caching and continuous playback are not implemented"
+            "video preview caching is limited to eight decoded frames; FFmpeg is still launched on cache misses",
+            "continuous real-time video playback is not guaranteed"
         ]
     })
 }
@@ -372,6 +375,7 @@ fn render_preview_frame(
     time_seconds: f64,
     project_path: String,
     ffmpeg_path: Option<String>,
+    video_cache: State<'_, Mutex<VideoFrameCache>>,
 ) -> Result<String, String> {
     let project = parse_valid_project(&project_json)?;
     if !time_seconds.is_finite()
@@ -389,7 +393,8 @@ fn render_preview_frame(
     if let Some(path) = &ffmpeg {
         if !path.is_file() { return Err(format!("FFmpeg executable does not exist: {}", path.display())); }
     }
-    let pixels = render_frame_with_media(&project, time_seconds, &font, asset_root.as_deref(), ffmpeg.as_deref(), RenderOptions::default())
+    let mut cache = video_cache.lock().map_err(|_| "Video frame cache is unavailable.".to_string())?;
+    let pixels = render_frame_with_media_cached(&project, time_seconds, &font, asset_root.as_deref(), ffmpeg.as_deref(), RenderOptions::default(), &mut cache)
         .map_err(|error| format!("Preview render failed: {error}"))?;
     let mut png_bytes = Vec::new();
     {
@@ -410,6 +415,7 @@ fn render_preview_frame(
 
 fn main() {
     tauri::Builder::default()
+        .manage(Mutex::new(VideoFrameCache::default()))
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             engine_status,
