@@ -918,6 +918,10 @@ enum AiEditOperation {
     ClearTrackMatte { layer_id: String },
     SetBlendMode { layer_id: String, mode: String },
     SetFill { layer_id: String, fill: String },
+    SetGradient { layer_id: String, start_color: String, end_color: String, angle_degrees: f64 },
+    ClearGradient { layer_id: String },
+    SetDropShadow { layer_id: String, color: String, offset_x: f64, offset_y: f64, blur_radius: f64 },
+    ClearDropShadow { layer_id: String },
     SetEffect { layer_id: String, effect: String, value: f64 },
     SetTransform { layer_id: String, property: String, value: f64 },
     AddKeyframe { layer_id: String, property: String, time_seconds: f64, value: f64, #[serde(default)] easing: Option<String> },
@@ -1110,6 +1114,36 @@ fn preview_ai_edit_plan(project_json: String, plan_json: String) -> Result<AiEdi
                 (ProjectCommand::SetFill { layer_id: layer_id.clone(), color },
                     format!("Set fill color on layer {layer_id}"))
             }
+            AiEditOperation::SetGradient { layer_id, start_color, end_color, angle_degrees } => {
+                if !angle_degrees.is_finite() || angle_degrees.abs() > 360_000.0 {
+                    return Err("AI gradient angle must be finite and within ±360000 degrees.".into());
+                }
+                let start: motion_core::Color = serde_json::from_value(ai_plan_color(&start_color)?)
+                    .map_err(|error| format!("Invalid gradient start color: {error}"))?;
+                let end: motion_core::Color = serde_json::from_value(ai_plan_color(&end_color)?)
+                    .map_err(|error| format!("Invalid gradient end color: {error}"))?;
+                (ProjectCommand::SetGradient { layer_id: layer_id.clone(), gradient: Some(motion_core::LinearGradient {
+                    start, end, angle_degrees,
+                })}, format!("Set linear gradient on layer {layer_id}"))
+            }
+            AiEditOperation::ClearGradient { layer_id } =>
+                (ProjectCommand::SetGradient { layer_id: layer_id.clone(), gradient: None },
+                    format!("Remove gradient from layer {layer_id}")),
+            AiEditOperation::SetDropShadow { layer_id, color, offset_x, offset_y, blur_radius } => {
+                if !offset_x.is_finite() || !offset_y.is_finite()
+                    || offset_x.abs() > 16384.0 || offset_y.abs() > 16384.0
+                    || !blur_radius.is_finite() || !(0.0..=256.0).contains(&blur_radius) {
+                    return Err("AI drop shadow requires finite offsets within ±16384 and blur from 0 to 256.".into());
+                }
+                let shadow_color: motion_core::Color = serde_json::from_value(ai_plan_color(&color)?)
+                    .map_err(|error| format!("Invalid drop-shadow color: {error}"))?;
+                (ProjectCommand::SetDropShadow { layer_id: layer_id.clone(), shadow: Some(motion_core::DropShadow {
+                    color: shadow_color, offset_x, offset_y, blur_radius,
+                })}, format!("Set drop shadow on layer {layer_id}"))
+            }
+            AiEditOperation::ClearDropShadow { layer_id } =>
+                (ProjectCommand::SetDropShadow { layer_id: layer_id.clone(), shadow: None },
+                    format!("Remove drop shadow from layer {layer_id}")),
             AiEditOperation::SetEffect { layer_id, effect, value } => {
                 if !value.is_finite() || !(0.0..=64.0).contains(&value) {
                     return Err("AI effect radius must be between 0 and 64.".into());
