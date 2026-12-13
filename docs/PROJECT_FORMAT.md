@@ -8,7 +8,7 @@ A project contains a schema version, a name, and a composition. The composition 
 
 ## Layers
 
-Supported layer kinds are `text` and `shape`. Shapes currently include `rectangle` and `ellipse`. Each layer has an ID, fill color, active interval, base transform, and optional animation tracks.
+Supported layer kinds are `text`, `shape`, and `image`. Shapes currently include `rectangle` and `ellipse`. Text and shape layers carry fill data; image layers reference an imported still image by a safe project-relative `source` path and define their display `width` and `height`. Image layers support active intervals, transforms, transform keyframes, and blend modes. Image paths cannot be absolute or escape the project directory.
 
 ## Transform channels
 
@@ -74,6 +74,6 @@ The following example animates a title from the left toward the center while fad
 
 ## Validation
 
-Before rendering or editing, validate the project. The current core accepts schema version `0.2` only and rejects unsupported versions, duplicate or empty layer IDs, invalid composition dimensions or frame rate, invalid layer intervals, invalid colors or transforms, non-positive font/shape sizes, and invalid or unsorted keyframes. Layer IDs must be unique across both text and shape layers so that AI tools can address layers unambiguously.
+Before rendering or editing, validate the project. The current core accepts schema version `0.2` only and rejects unsupported versions, duplicate or empty layer IDs, invalid composition dimensions or frame rate, invalid layer intervals, invalid colors or transforms, non-positive font/shape sizes, and invalid or unsorted keyframes. Layer IDs must be unique across text, shape, and image layers so that AI tools can address layers unambiguously. Image sources are resolved relative to the `.motionproj` file, and the renderer canonicalizes paths to prevent symlink/path escapes. Still-image decoding supports PNG, JPEG, WebP, BMP, GIF (first frame), and TIFF; decoded images are cached during MP4 export.
 
 This is an early schema and may evolve. The `schema_version` field exists so future versions can be migrated explicitly.
