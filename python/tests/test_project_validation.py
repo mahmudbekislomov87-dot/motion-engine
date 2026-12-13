@@ -323,6 +323,16 @@ class ProjectValidationTests(unittest.TestCase):
             "matte-ellipse",
         )
 
+    def test_feathered_mask_example_is_valid(self):
+        repository_root = Path(__file__).resolve().parents[2]
+        example_path = repository_root / "examples" / "feathered-mask.json"
+        project = json.loads(example_path.read_text(encoding="utf-8"))
+        _validate_project(project)
+        self.assertEqual(
+            project["composition"]["layers"][1]["mask"]["feather"],
+            48,
+        )
+
     def test_first_render_example_is_valid(self):
         repository_root = Path(__file__).resolve().parents[2]
         example_path = repository_root / "examples" / "first-render.json"
