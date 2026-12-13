@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use motion_core::{Layer, Project};
-use motion_renderer::{export_mp4_with_assets, render_frame_with_assets, render_png, RenderOptions};
+use motion_renderer::{export_mp4_with_assets, render_frame_with_assets, render_png_with_assets, RenderOptions};
 use base64::Engine as _;
 use std::fs;
 use std::path::PathBuf;
@@ -214,6 +214,7 @@ fn render_preview(
     font_path: String,
     output_path: String,
     time_seconds: f64,
+    project_path: String,
     overwrite: bool,
 ) -> Result<String, String> {
     let project = parse_valid_project(&project_json)?;
@@ -244,11 +245,13 @@ fn render_preview(
         }
     }
 
-    render_png(
+    let asset_root = PathBuf::from(&project_path).parent().map(PathBuf::from);
+    render_png_with_assets(
         &project,
         time_seconds,
         &font,
         &output,
+        asset_root.as_deref(),
         RenderOptions::default(),
     )
     .map_err(|error| format!("Preview render failed: {error}"))?;
