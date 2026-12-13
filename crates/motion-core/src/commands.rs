@@ -8,12 +8,14 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AlphaMask, BlendMode, Color, DropShadow, Easing, Keyframe, Layer, LinearGradient, Project, TrackMatte,
+    AlphaMask, BlendMode, Color, DropShadow, Easing, Keyframe, Layer, LinearGradient, Project, ShapeLayer, TextLayer, TrackMatte,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "command", rename_all = "snake_case")]
 pub enum ProjectCommand {
+    AddTextLayer { layer: TextLayer },
+    AddShapeLayer { layer: ShapeLayer },
     SetText { layer_id: String, text: String },
     SetTransform { layer_id: String, property: TransformProperty, value: f64 },
     SetFill { layer_id: String, color: Color },
@@ -71,6 +73,12 @@ impl ProjectCommand {
 impl Project {
     fn apply_unchecked(&mut self, command: &ProjectCommand) -> Result<(), String> {
         match command {
+            ProjectCommand::AddTextLayer { layer } => {
+                self.composition.layers.push(Layer::Text(layer.clone()));
+            }
+            ProjectCommand::AddShapeLayer { layer } => {
+                self.composition.layers.push(Layer::Shape(layer.clone()));
+            }
             ProjectCommand::DeleteLayer { layer_id } => {
                 let index = self.composition.layers.iter()
                     .position(|layer| layer_id_of(layer) == layer_id)
