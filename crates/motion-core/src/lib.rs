@@ -84,6 +84,8 @@ pub struct ShapeLayer {
     pub glow_radius: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drop_shadow: Option<DropShadow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track_matte: Option<TrackMatte>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
