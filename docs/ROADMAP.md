@@ -77,8 +77,11 @@
 - [x] Add sequential frame-by-frame preview playback and a bounded in-memory frame cache
 - [x] Add three-frame batched FFmpeg image2pipe prefetch for sequential video preview
 - [ ] Keep FFmpeg decoder processes alive across batches and add real-time playback/render caching
-- [x] Add single-job render queue with frame progress, cancellation between frames, and FFmpeg process termination
-- [x] Persist render job manifests and detect interrupted exports; restart from frame 1 (mid-render resume is not yet supported)
+- [x] Add sequential multi-job render queue with per-job progress and cancellation
+- [x] Reorder queued jobs and remove completed/failed/cancelled jobs
+- [x] Persist queue requests beside the project and restore waiting jobs after reopening
+- [x] Detect active jobs interrupted by app shutdown; manual requeue required (mid-render resume is not supported)
+- [x] Add Draft, Standard, High and Maximum H.264 encoding quality presets
 - [ ] Add multi-provider AI manager with explicit approval and spending limits
 
 Cloud rendering remains optional; the desktop application should remain usable locally without an AI provider.
