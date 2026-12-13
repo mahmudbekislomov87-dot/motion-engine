@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 
@@ -32,6 +32,10 @@ function App() {
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [previewTime, setPreviewTime] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [playbackSettings, setPlaybackSettings] = useState<{ fontPath: string; ffmpegPath: string | null } | null>(null);
+  const [playbackStatus, setPlaybackStatus] = useState("Stopped");
+  const frameCache = useRef(new Map<string, string>());
+  const playbackRun = useRef(0);
   const [undoStack, setUndoStack] = useState<string[]>([]);
   const [redoStack, setRedoStack] = useState<string[]>([]);
 
@@ -57,6 +61,7 @@ function App() {
     setUndoStack((stack) => [...stack.slice(-49), projectJson]);
     setRedoStack([]);
     setProjectJson(next);
+    frameCache.current.clear();
     setPreviewImage(null);
   };
 
@@ -174,11 +179,46 @@ function App() {
         if (!selectedFfmpeg || Array.isArray(selectedFfmpeg)) return;
         ffmpegPath = selectedFfmpeg;
       }
-      const image = await invoke<string>("render_preview_frame", {
-        projectJson, fontPath, timeSeconds: Math.min(previewTime, duration - 0.001), projectPath: projectPath ?? "", ffmpegPath,
-      });
+      const image = await renderFrameAt(previewTime, fontPath, ffmpegPath);
       setPreviewImage(image);
       setProjectMessage("Preview rendered");
+    } catch (error) { setProjectMessage(String(error)); }
+  };
+
+  const renderFrameAt = async (timeSeconds: number, fontPath: string, ffmpegPath: string | null) => {
+    const frameRate = Number(document.composition.fps) || 30;
+    const frameIndex = Math.max(0, Math.round(timeSeconds * frameRate));
+    const cacheKey = `${projectJson}::${fontPath}::${ffmpegPath ?? ""}::${frameIndex}`;
+    const cached = frameCache.current.get(cacheKey);
+    if (cached) return cached;
+    const image = await invoke<string>("render_preview_frame", {
+      projectJson, fontPath,
+      timeSeconds: Math.min(frameIndex / frameRate, Math.max(0, duration - 0.001)),
+      projectPath: projectPath ?? "", ffmpegPath,
+    });
+    frameCache.current.set(cacheKey, image);
+    while (frameCache.current.size > 120) {
+      const oldest = frameCache.current.keys().next().value;
+      if (oldest === undefined) break;
+      frameCache.current.delete(oldest);
+    }
+    return image;
+  };
+
+  const startPlayback = async () => {
+    try {
+      const fontPath = await open({ title: "Choose playback font", multiple: false, filters: [{ name: "Font", extensions: ["ttf", "otf"] }] });
+      if (!fontPath || Array.isArray(fontPath)) return;
+      const hasVideo = document.composition.layers.some((layer) => layer.kind === "video");
+      let ffmpegPath: string | null = null;
+      if (hasVideo) {
+        const selected = await open({ title: "Choose FFmpeg for video playback", multiple: false, filters: [{ name: "FFmpeg", extensions: ["exe"] }] });
+        if (!selected || Array.isArray(selected)) return;
+        ffmpegPath = selected;
+      }
+      setPlaybackSettings({ fontPath, ffmpegPath });
+      setPlaybackStatus("Rendering frames…");
+      setPlaying(true);
     } catch (error) { setProjectMessage(String(error)); }
   };
 
@@ -557,19 +597,48 @@ function App() {
     return () => { active = false; };
   }, []);
 
-  // Transport currently moves the timeline playhead. Frame-by-frame playback
-  // rendering will be connected after the preview cache and render queue exist.
   useEffect(() => {
-    if (!playing) return;
-    const timer = window.setInterval(() => {
-      setPreviewTime((time) => {
-        const next = time + 1 / 30;
-        if (next >= duration) { setPlaying(false); return 0; }
-        return next;
-      });
-    }, 1000 / 30);
-    return () => window.clearInterval(timer);
-  }, [playing, duration]);
+    if (!playing || !playbackSettings) return;
+    const runId = ++playbackRun.current;
+    let cancelled = false;
+    let timer: number | undefined;
+    let nextFrame = Math.max(0, Math.round(previewTime * document.composition.fps));
+    const fps = Math.max(1, Number(document.composition.fps) || 30);
+    const totalFrames = Math.max(1, Math.ceil(duration * fps));
+    const renderNext = async () => {
+      if (cancelled || runId !== playbackRun.current) return;
+      if (nextFrame >= totalFrames) {
+        setPlaying(false);
+        setPlaybackStatus("Reached end");
+        return;
+      }
+      const frameTime = nextFrame / fps;
+      try {
+        const image = await renderFrameAt(frameTime, playbackSettings.fontPath, playbackSettings.ffmpegPath);
+        if (cancelled || runId !== playbackRun.current) return;
+        setPreviewImage(image);
+        setPreviewTime(frameTime);
+        nextFrame += 1;
+        setPlaybackStatus(`Previewing · frame ${nextFrame}/${totalFrames}`);
+        // Render-bound playback: advance only when the next frame is ready.
+        timer = window.setTimeout(renderNext, 0);
+      } catch (error) {
+        if (!cancelled) {
+          setPlaying(false);
+          setPlaybackStatus("Playback stopped");
+          setProjectMessage(`Playback error: ${String(error)}`);
+        }
+      }
+    };
+    void renderNext();
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+      playbackRun.current += 1;
+    };
+  }, [playing, playbackSettings, projectJson, projectPath, duration, document.composition.fps]);
+
+
 
   return (
     <main className="studio">
@@ -618,11 +687,11 @@ function App() {
           </div></div>
           <div className="transport">
             <div className="transport-buttons">
-              <button type="button" aria-label="Go to start" onClick={() => { setPlaying(false); setPreviewTime(0); }}>|◀</button>
-              <button type="button" className="play-button" aria-label={playing ? "Pause playhead movement" : "Move playhead (frame preview not connected)"} title="Moves the playhead only; continuous frame rendering is not connected yet" onClick={() => setPlaying((value) => !value)}>{playing ? "Ⅱ" : "▶"}</button>
-              <button type="button" aria-label="Go to end" onClick={() => { setPlaying(false); setPreviewTime(Math.max(0, duration - 1 / 30)); }}>▶|</button>
+              <button type="button" aria-label="Go to start" onClick={() => { setPlaying(false); setPreviewTime(0); setPlaybackStatus("Stopped"); }}>|◀</button>
+              <button type="button" className="play-button" aria-label={playing ? "Pause frame preview" : "Play frame preview"} title="Renders frames sequentially; speed depends on CPU and media complexity" onClick={() => playing ? setPlaying(false) : void startPlayback()}>{playing ? "Ⅱ" : "▶"}</button>
+              <button type="button" aria-label="Go to end" onClick={() => { setPlaying(false); setPreviewTime(Math.max(0, duration - 1 / Math.max(1, Number(document.composition.fps)))); setPlaybackStatus("Stopped"); }}>▶|</button>
             </div>
-            <span className="timecode">{previewTime.toFixed(2)}s</span><span className="muted">{document.composition.fps} FPS · playhead</span>
+            <span className="timecode">{previewTime.toFixed(2)}s</span><span className="muted">{document.composition.fps} FPS · {playbackStatus} · cache {frameCache.current.size}</span>
           </div>
           <section className="timeline">
             <div className="timeline-header"><div className="section-heading">TIMELINE <span className="muted">· {layers.length} layers</span></div><div className="timeline-actions"><button type="button" onClick={() => addLayer("Text")}>＋ Text</button><button type="button" onClick={() => addLayer("Shape")}>＋ Shape</button></div></div>
