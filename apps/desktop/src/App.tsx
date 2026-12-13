@@ -264,6 +264,19 @@ function App() {
     setProjectMessage("Composition settings updated");
   };
 
+  const updateSelectedTiming = (field: "start_seconds" | "end_seconds", value: number) => {
+    if (!Number.isFinite(value) || selectedIndex < 0) return;
+    const next = JSON.parse(projectJson) as typeof initialProject;
+    const layer = next.composition.layers[selectedIndex];
+    if (field === "start_seconds") {
+      layer.start_seconds = Math.max(0, Math.min(layer.end_seconds - 0.01, value));
+    } else {
+      layer.end_seconds = Math.min(next.composition.duration_seconds, Math.max(layer.start_seconds + 0.01, value));
+    }
+    commitProject(JSON.stringify(next));
+    setProjectMessage("Layer timing updated");
+  };
+
   const updateSelectedTransform = (field: TransformKey, value: number) => {
     if (!Number.isFinite(value) || selectedIndex < 0) return;
     const next = JSON.parse(projectJson) as typeof initialProject;
@@ -521,7 +534,12 @@ function App() {
             {selectedProjectLayer && <>
               <div className="section-heading">LAYER</div>
               <input aria-label="Layer text" value={selectedProjectLayer.kind === "text" ? String(selectedProjectLayer.text ?? "") : (layers.find((layer) => layer.id === selectedLayer)?.name ?? "Shape layer")} onChange={(event) => updateSelectedText(event.target.value)} disabled={selectedProjectLayer.kind !== "text"} />
-              <div className="layer-edit-actions"><button type="button" onClick={addTransformKeyframes}>＋ Add keyframes at {previewTime.toFixed(2)}s</button><button type="button" onClick={deleteSelectedLayer}>Delete layer</button></div><div className="property-grid">{selectedProjectLayer.kind === "text" ? <label>Font size<input type="number" min="1" max="1000" value={Number(selectedProjectLayer.font_size ?? 72)} onChange={(event) => updateSelectedDimension("font_size", Number(event.target.value))} /></label> : <><label>Width<input type="number" min="1" value={Number(selectedProjectLayer.width ?? 320)} onChange={(event) => updateSelectedDimension("width", Number(event.target.value))} /></label><label>Height<input type="number" min="1" value={Number(selectedProjectLayer.height ?? 180)} onChange={(event) => updateSelectedDimension("height", Number(event.target.value))} /></label></>}{selectedProjectLayer.kind !== "image" && <label>Fill color<input aria-label="Layer fill color" type="color" value={`#${["r", "g", "b"].map((key) => Math.round(Math.min(1, Math.max(0, Number(selectedProjectLayer.fill?.[key] ?? 1))) * 255).toString(16).padStart(2, "0")).join("")}`} onChange={(event) => updateSelectedColor(event.target.value)} /></label>}</div>
+              <div className="layer-edit-actions"><button type="button" onClick={addTransformKeyframes}>＋ Add keyframes at {previewTime.toFixed(2)}s</button><button type="button" onClick={deleteSelectedLayer}>Delete layer</button></div>
+              <div className="property-grid layer-timing-grid">
+                <label>Start (s)<input type="number" min="0" max={selectedProjectLayer.end_seconds - 0.01} step="0.01" value={Number(selectedProjectLayer.start_seconds ?? 0)} onChange={(event) => updateSelectedTiming("start_seconds", Number(event.target.value))} /></label>
+                <label>End (s)<input type="number" min={Number(selectedProjectLayer.start_seconds ?? 0) + 0.01} max={duration} step="0.01" value={Number(selectedProjectLayer.end_seconds ?? duration)} onChange={(event) => updateSelectedTiming("end_seconds", Number(event.target.value))} /></label>
+              </div>
+              <div className="property-grid">{selectedProjectLayer.kind === "text" ? <label>Font size<input type="number" min="1" max="1000" value={Number(selectedProjectLayer.font_size ?? 72)} onChange={(event) => updateSelectedDimension("font_size", Number(event.target.value))} /></label> : <><label>Width<input type="number" min="1" value={Number(selectedProjectLayer.width ?? 320)} onChange={(event) => updateSelectedDimension("width", Number(event.target.value))} /></label><label>Height<input type="number" min="1" value={Number(selectedProjectLayer.height ?? 180)} onChange={(event) => updateSelectedDimension("height", Number(event.target.value))} /></label></>}{selectedProjectLayer.kind !== "image" && <label>Fill color<input aria-label="Layer fill color" type="color" value={`#${["r", "g", "b"].map((key) => Math.round(Math.min(1, Math.max(0, Number(selectedProjectLayer.fill?.[key] ?? 1))) * 255).toString(16).padStart(2, "0")).join("")}`} onChange={(event) => updateSelectedColor(event.target.value)} /></label>}</div>
             </>}
             <div className="section-heading">KEYFRAMES <span className="muted">· {selectedKeyframes.length}</span></div>
             {selectedKeyframes.length ? <div className="keyframe-editor">
