@@ -52,6 +52,8 @@ pub struct TextLayer {
     pub blur_radius: f64,
     #[serde(default)]
     pub glow_radius: f64,
+    #[serde(default)]
+    pub glow_radius: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -659,6 +661,7 @@ mod tests {
                     motion_path: None,
                     mask: None,
                     blur_radius: 0.0,
+                    glow_radius: 0.0,
                     glow_radius: 0.0,
                     animation: TransformAnimation {
                         x: ScalarTrack {
