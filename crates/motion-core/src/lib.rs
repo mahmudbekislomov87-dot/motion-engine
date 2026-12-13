@@ -46,6 +46,8 @@ pub struct TextLayer {
     pub blend_mode: BlendMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motion_path: Option<BezierMotionPath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<AlphaMask>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -74,6 +76,54 @@ pub struct LinearGradient {
     pub end: Color,
     /// Direction in degrees: 0 is left-to-right, 90 is top-to-bottom.
     pub angle_degrees: f64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum MaskShape {
+    Rectangle,
+    Ellipse,
+}
+
+/// A geometric alpha mask in the layer's unscaled local coordinate space.
+/// Pixels inside the mask are kept; inverted masks keep pixels outside it.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct AlphaMask {
+    pub shape: MaskShape,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    #[serde(default)]
+    pub inverted: bool,
+}
+
+impl AlphaMask {
+    pub fn contains(&self, local_x: f64, local_y: f64) -> bool {
+        let dx = local_x - self.x;
+        let dy = local_y - self.y;
+        let inside = match self.shape {
+            MaskShape::Rectangle => dx.abs() <= self.width / 2.0 && dy.abs() <= self.height / 2.0,
+            MaskShape::Ellipse => {
+                (dx / (self.width / 2.0)).powi(2)
+                    + (dy / (self.height / 2.0)).powi(2) <= 1.0
+            }
+        };
+        if self.inverted { !inside } else { inside }
+    }
+
+    fn validate(&self) -> Result<(), ProjectError> {
+        if !self.x.is_finite()
+            || !self.y.is_finite()
+            || !self.width.is_finite()
+            || !self.height.is_finite()
+            || self.width <= 0.0
+            || self.height <= 0.0
+        {
+            return Err(ProjectError::InvalidMask);
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Default)]
@@ -394,6 +444,8 @@ pub enum ProjectError {
     InvalidColor,
     #[error("linear gradient angle must be finite")]
     InvalidGradientAngle,
+    #[error("alpha mask dimensions and position must be finite, with positive dimensions")]
+    InvalidMask,
     #[error("Bezier motion path must contain at least one segment")]
     EmptyMotionPath,
     #[error("Bezier motion path contains invalid time or coordinates")]
@@ -451,6 +503,9 @@ impl Project {
                     if let Some(path) = &text.motion_path {
                         path.validate(comp.duration_seconds)?;
                     }
+                    if let Some(mask) = &text.mask {
+                        mask.validate()?;
+                    }
                 }
                 Layer::Shape(shape) => {
                     validate_common(
@@ -473,6 +528,9 @@ impl Project {
                     shape.animation.validate(comp.duration_seconds)?;
                     if let Some(path) = &shape.motion_path {
                         path.validate(comp.duration_seconds)?;
+                    }
+                    if let Some(mask) = &shape.mask {
+                        mask.validate()?;
                     }
                 }
             }
@@ -578,6 +636,7 @@ mod tests {
                     transform: Transform { x: 100.0, y: 540.0, ..Transform::default() },
                     blend_mode: BlendMode::Normal,
                     motion_path: None,
+            mask: None,
                     animation: TransformAnimation {
                         x: ScalarTrack {
                             keyframes: vec![
@@ -723,6 +782,39 @@ mod tests {
             motion_path: None,
         }));
         assert_eq!(project.validate(), Err(ProjectError::InvalidGradientAngle));
+    }
+
+    #[test]
+    fn alpha_mask_keeps_inside_and_inverts_outside() {
+        let mask = AlphaMask {
+            shape: MaskShape::Ellipse,
+            x: 0.0,
+            y: 0.0,
+            width: 100.0,
+            height: 50.0,
+            inverted: false,
+        };
+        assert!(mask.contains(0.0, 0.0));
+        assert!(!mask.contains(60.0, 0.0));
+        let inverted = AlphaMask { inverted: true, ..mask };
+        assert!(!inverted.contains(0.0, 0.0));
+        assert!(inverted.contains(60.0, 0.0));
+    }
+
+    #[test]
+    fn rejects_invalid_alpha_mask_dimensions() {
+        let mut project = sample_project();
+        if let Layer::Text(layer) = &mut project.composition.layers[0] {
+            layer.mask = Some(AlphaMask {
+                shape: MaskShape::Rectangle,
+                x: 0.0,
+                y: 0.0,
+                width: 0.0,
+                height: 20.0,
+                inverted: false,
+            });
+        }
+        assert_eq!(project.validate(), Err(ProjectError::InvalidMask));
     }
 
     #[test]
