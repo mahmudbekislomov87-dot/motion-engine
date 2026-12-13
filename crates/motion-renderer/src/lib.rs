@@ -4,7 +4,7 @@
 //! yet a GPU renderer or a full professional compositing pipeline.
 
 use fontdue::{Font, FontSettings};
-use motion_core::{BlendMode, Color, Layer, LinearGradient, Project, ShapeKind, Transform};
+use motion_core::{AlphaMask, BlendMode, Color, Layer, LinearGradient, Project, ShapeKind, Transform};
 use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
@@ -100,7 +100,7 @@ fn render_frame_with_font(
                 );
                 draw_text(
                     &mut pixels, width, height, &font, &text.text,
-                    text.font_size, text.fill, text.blend_mode, transform,
+                    text.font_size, text.fill, text.blend_mode, text.mask.as_ref(), transform,
                 );
             }
             Layer::Shape(shape) => {
@@ -112,7 +112,7 @@ fn render_frame_with_font(
                 );
                 draw_shape(
                     &mut pixels, width, height, shape.width, shape.height,
-                    &shape.shape, shape.fill, shape.gradient.as_ref(), shape.blend_mode, transform,
+                    &shape.shape, shape.fill, shape.gradient.as_ref(), shape.mask.as_ref(), shape.blend_mode, transform,
                 );
             }
         }
@@ -215,6 +215,7 @@ fn draw_shape(
     kind: &ShapeKind,
     color: Color,
     gradient: Option<&LinearGradient>,
+    mask: Option<&AlphaMask>,
     blend_mode: BlendMode,
     transform: Transform,
 ) {
@@ -245,7 +246,7 @@ fn draw_shape(
                     (local_x / half_w).powi(2) + (local_y / half_h).powi(2) <= 1.0
                 }
             };
-            if inside {
+            if inside && mask.map(|value| value.contains(local_x, local_y)).unwrap_or(true) {
                 let pixel_color = gradient
                     .map(|value| sample_linear_gradient(value, local_x, local_y, half_w, half_h))
                     .unwrap_or(color);
@@ -268,6 +269,7 @@ fn draw_text(
     font_size: f64,
     color: Color,
     blend_mode: BlendMode,
+    mask: Option<&AlphaMask>,
     transform: Transform,
 ) {
     if transform.opacity <= 0.0 || transform.scale_x == 0.0
@@ -295,8 +297,13 @@ fn draw_text(
                 if coverage <= 0.0 {
                     continue;
                 }
-                let local_x = (origin_x + glyph_x as f64) * transform.scale_x;
-                let local_y = (origin_y + glyph_y as f64) * transform.scale_y;
+                let mask_x = origin_x + glyph_x as f64;
+                let mask_y = origin_y + glyph_y as f64;
+                if mask.map(|value| !value.contains(mask_x, mask_y)).unwrap_or(false) {
+                    continue;
+                }
+                let local_x = mask_x * transform.scale_x;
+                let local_y = mask_y * transform.scale_y;
                 let screen_x = transform.x + local_x * cos - local_y * sin;
                 let screen_y = transform.y + local_x * sin + local_y * cos;
                 let px = screen_x.floor() as isize;
@@ -420,12 +427,43 @@ mod tests {
             &ShapeKind::Rectangle,
             Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 },
             None,
+            None,
             BlendMode::Normal,
             Transform { x: 5.0, y: 5.0, ..Transform::default() },
         );
         let center = (5 * 10 + 5) * 4;
         assert_eq!(&pixels[center..center + 4], &[255, 0, 0, 255]);
         assert_eq!(&pixels[0..4], &[0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn alpha_mask_clips_shape_pixels() {
+        let mut pixels = vec![0_u8; 10 * 10 * 4];
+        let mask = AlphaMask {
+            shape: motion_core::MaskShape::Rectangle,
+            x: -1.0,
+            y: 0.0,
+            width: 2.0,
+            height: 8.0,
+            inverted: false,
+        };
+        draw_shape(
+            &mut pixels,
+            10,
+            10,
+            8.0,
+            8.0,
+            &ShapeKind::Rectangle,
+            Color { r: 0.0, g: 1.0, b: 0.0, a: 1.0 },
+            None,
+            Some(&mask),
+            BlendMode::Normal,
+            Transform { x: 5.0, y: 5.0, ..Transform::default() },
+        );
+        let kept = (5 * 10 + 4) * 4;
+        let clipped = (5 * 10 + 8) * 4;
+        assert_eq!(&pixels[kept..kept + 4], &[0, 255, 0, 255]);
+        assert_eq!(&pixels[clipped..clipped + 4], &[0, 0, 0, 0]);
     }
 
     #[test]
