@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use motion_core::{Layer, Project};
-use motion_renderer::{export_mp4_with_assets, image_dimensions, render_frame_with_assets, render_png_with_media, RenderOptions};
+use motion_renderer::{export_mp4_with_assets, image_dimensions, render_frame_with_media, render_png_with_media, RenderOptions};
 use base64::Engine as _;
 use std::fs;
 use std::path::PathBuf;
@@ -319,6 +319,7 @@ fn render_preview_frame(
     font_path: String,
     time_seconds: f64,
     project_path: String,
+    ffmpeg_path: Option<String>,
 ) -> Result<String, String> {
     let project = parse_valid_project(&project_json)?;
     if !time_seconds.is_finite()
@@ -332,7 +333,11 @@ fn render_preview_frame(
         return Err(format!("Font file does not exist: {}", font.display()));
     }
     let asset_root = PathBuf::from(&project_path).parent().map(PathBuf::from);
-    let pixels = render_frame_with_assets(&project, time_seconds, &font, asset_root.as_deref(), RenderOptions::default())
+    let ffmpeg = ffmpeg_path.map(PathBuf::from);
+    if let Some(path) = &ffmpeg {
+        if !path.is_file() { return Err(format!("FFmpeg executable does not exist: {}", path.display())); }
+    }
+    let pixels = render_frame_with_media(&project, time_seconds, &font, asset_root.as_deref(), ffmpeg.as_deref(), RenderOptions::default())
         .map_err(|error| format!("Preview render failed: {error}"))?;
     let mut png_bytes = Vec::new();
     {
