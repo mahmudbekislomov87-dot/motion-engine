@@ -1,5 +1,5 @@
 use motion_core::Project;
-use motion_renderer::{export_mp4, RenderOptions};
+use motion_renderer::{export_mp4, render_png, RenderOptions};
 use std::env;
 use std::fs;
 use std::path::PathBuf;
@@ -9,7 +9,8 @@ fn usage() {
     eprintln!(
         "Motion Engine renderer\n\n\
          Usage:\n\
-           motion-render --project <project.json> --output <video.mp4> --font <font.ttf> [--ffmpeg <path>] [--overwrite]\n"
+           motion-render --project <project.json> --output <video.mp4> --font <font.ttf> [--ffmpeg <path>] [--overwrite]\n\
+           motion-render --project <project.json> --output <frame.png> --font <font.ttf> --preview [--time <seconds>]\n"
     );
 }
 
@@ -19,7 +20,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut output_path: Option<PathBuf> = None;
     let mut font_path: Option<PathBuf> = None;
     let mut ffmpeg_path = PathBuf::from("ffmpeg");
-    let mut overwrite = false;
+    let mut overwrite = false;\n    let mut preview = false;\n    let mut time_seconds = 0.0_f64;
 
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -30,7 +31,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 ffmpeg_path = args.next().map(PathBuf::from)
                     .ok_or("--ffmpeg requires an executable path")?;
             }
-            "--overwrite" => overwrite = true,
+            "--overwrite" => overwrite = true,\n            "--preview" => preview = true,\n            "--time" => {\n                let value = args.next().ok_or("--time requires a number of seconds")?;\n                time_seconds = value.parse::<f64>()?;\n            }
             "--help" | "-h" => {
                 usage();
                 return Ok(());
@@ -62,7 +63,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         project.composition.duration_seconds
     );
 
-    export_mp4(
+    if preview {\n        if output_path.extension().and_then(|value| value.to_str()) != Some("png") {\n            return Err("preview output path must use the .png extension".into());\n        }\n        render_png(&project, time_seconds, &font_path, &output_path, RenderOptions::default())?;\n        println!("Preview frame written to {}", output_path.display());\n        return Ok(());\n    }\n\n    export_mp4(
         &project,
         &font_path,
         &output_path,
