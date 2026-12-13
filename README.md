@@ -30,7 +30,7 @@ Read the full [Product Vision](docs/PRODUCT_VISION.md) and [Roadmap](docs/ROADMA
 - **Rust Core** — portable scene/project data, animation, validation, and typed operations.
 - **Renderer** — current CPU-first rendering and FFmpeg-backed media/export pipeline; future GPU backend planned.
 - **Desktop Studio** — Tauri 2 + React/TypeScript application.
-- **AI provider foundation** — provider-neutral Rust crate with model capability checks, task routing, estimated-cost calculation, budget enforcement, Tauri provider settings, and OS credential-vault integration. Provider HTTP adapters and the AI Director execution loop are still planned.
+- **AI provider foundation** — provider-neutral Rust crate with model capability checks, task routing, estimated-cost calculation, budget enforcement, Tauri provider settings, and OS credential-vault integration. Gemini, Anthropic, and OpenAI-compatible request/response protocol builders are present; network transport and the AI Director execution loop are still planned.
 - **Python MCP Server** — optional integration for Claude and other MCP-compatible agents.
 - **Python SDK / REST API** — planned developer interfaces.
 - **Media integrations** — FFmpeg for media I/O and optional Blender workflows, respecting their respective licenses.
@@ -65,7 +65,7 @@ Important limitations:
 - Audio is mixed into MP4 export but is not played in the preview.
 - Video preview/export uses local FFmpeg; some workflows ask the user to select its executable.
 - Rendering text requires a font file.
-- The initial provider manager is implemented: provider/model settings, secure credential save/delete commands, and a provider configuration panel. Actual Gemini/Anthropic/OpenAI-compatible HTTP requests, live usage accounting, and the project-aware AI Director execution workflow are not implemented yet.
+- The initial provider manager is implemented: provider/model settings, secure credential save/delete commands, and a provider configuration panel. Actual Gemini/Anthropic/OpenAI-compatible HTTP transport, live usage accounting, and the project-aware AI Director execution workflow are not implemented yet.
 - 3D, GPU acceleration, advanced tracking, and a full production VFX pipeline remain planned.
 - CI and manual Windows end-to-end testing must be checked before calling the desktop app release-ready.
 
