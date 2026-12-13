@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::path::Path;
 use thiserror::Error;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -28,6 +29,7 @@ pub struct Composition {
 pub enum Layer {
     Text(TextLayer),
     Shape(ShapeLayer),
+    Image(ImageLayer),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -544,6 +546,8 @@ pub enum ProjectError {
     KeyframesNotStrictlyIncreasing,
     #[error("opacity keyframes must be within 0.0..=1.0")]
     InvalidOpacity,
+    #[error("image source must be a safe project-relative path")]
+    InvalidImageSource,
 }
 
 impl Project {
@@ -568,6 +572,7 @@ impl Project {
             let layer_id = match layer {
                 Layer::Text(text) => &text.id,
                 Layer::Shape(shape) => &shape.id,
+                Layer::Image(image) => &image.id,
             };
             if !layer_ids.insert(layer_id.as_str()) {
                 return Err(ProjectError::DuplicateLayerId);
@@ -593,6 +598,26 @@ impl Project {
                     validate_blur_radius(text.blur_radius)?;
                     validate_blur_radius(text.glow_radius)?;
                     if let Some(shadow) = text.drop_shadow { validate_drop_shadow(shadow)?; }
+                }
+                Layer::Image(image) => {
+                    validate_common(
+                        &image.id, &image.start_seconds, &image.end_seconds,
+                        comp.duration_seconds, &Color::default(),
+                    )?;
+                    let source_path = Path::new(&image.source);
+                    if image.source.trim().is_empty()
+                        || source_path.is_absolute()
+                        || source_path.components().any(|part| matches!(part, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_)))
+                    {
+                        return Err(ProjectError::InvalidImageSource);
+                    }
+                    if !image.width.is_finite() || !image.height.is_finite()
+                        || image.width <= 0.0 || image.height <= 0.0
+                    {
+                        return Err(ProjectError::InvalidShapeSize);
+                    }
+                    validate_transform(image.transform)?;
+                    image.animation.validate(comp.duration_seconds)?;
                 }
                 Layer::Shape(shape) => {
                     validate_common(
@@ -629,6 +654,7 @@ impl Project {
             let (layer_id, matte) = match layer {
                 Layer::Text(text) => (text.id.as_str(), text.track_matte.as_ref()),
                 Layer::Shape(shape) => (shape.id.as_str(), shape.track_matte.as_ref()),
+                Layer::Image(image) => (image.id.as_str(), None),
             };
             if let Some(matte) = matte {
                 if matte.source_layer_id.trim().is_empty()
@@ -660,6 +686,9 @@ impl Project {
                 Some(layer.animation.evaluate_with_motion_path(
                     time_seconds, layer.transform, layer.motion_path.as_ref(),
                 ))
+            }
+            Layer::Image(layer) if layer.id == layer_id => {
+                Some(layer.animation.evaluate(time_seconds, layer.transform))
             }
             _ => None,
         })
