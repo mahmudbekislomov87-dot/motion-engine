@@ -103,3 +103,6 @@
 .composition-layer-heading{margin-top:5px}
 
 .inspector-content{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+
+.media-add{position:absolute;right:32px;top:50%;transform:translateY(-50%);width:22px;height:22px;border:1px solid #35554c;border-radius:5px;background:#1c302b;color:#8dd8bb;font-size:14px;line-height:1}
+.media-add:hover{background:#29483f}
