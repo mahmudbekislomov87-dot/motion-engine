@@ -145,7 +145,8 @@
             }
           ]
         },
-        "blur_radius": 2
+        "blur_radius": 2,
+        "glow_radius": 14
       },
       {
         "kind": "text",
