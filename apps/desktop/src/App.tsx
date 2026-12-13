@@ -123,6 +123,22 @@ function App() {
     } catch (error) { setProjectMessage(String(error)); }
   };
 
+  const exportVideo = async () => {
+    try {
+      const fontPath = await open({ title: "Choose export font", multiple: false, filters: [{ name: "Font", extensions: ["ttf", "otf"] }] });
+      if (!fontPath || Array.isArray(fontPath)) return;
+      const ffmpegPath = await open({ title: "Choose FFmpeg executable", multiple: false, filters: [{ name: "FFmpeg", extensions: ["exe"] }] });
+      if (!ffmpegPath || Array.isArray(ffmpegPath)) return;
+      const outputPath = await save({ title: "Export MP4 video", defaultPath: `${document.name || "Motion-Engine"}.mp4`, filters: [{ name: "MP4 video", extensions: ["mp4"] }] });
+      if (!outputPath) return;
+      setProjectMessage("Rendering video…");
+      const result = await invoke<string>("export_video", {
+        projectJson, fontPath, outputPath, ffmpegPath, overwrite: true,
+      });
+      setProjectMessage(`Video exported: ${result}`);
+    } catch (error) { setProjectMessage(String(error)); }
+  };
+
   const addLayer = (kind: "Text" | "Shape") => {
     const id = Math.max(0, ...layers.map((layer) => layer.id)) + 1;
     const layerId = `${kind.toLowerCase()}-${Date.now()}-${id}`;
@@ -229,6 +245,7 @@ function App() {
           <button className="quiet-button" type="button" onClick={redoProject} disabled={!redoStack.length} title="Redo">↷</button>
           <button className="quiet-button" type="button" onClick={saveCurrentProject}>Save project</button>
           <button className="export-button" type="button" onClick={openProject}>Open project</button>
+          <button className="export-button" type="button" onClick={exportVideo}>Export MP4</button>
           <button className="icon-button" type="button" aria-label="Settings">⚙</button>
         </div>
       </header>
