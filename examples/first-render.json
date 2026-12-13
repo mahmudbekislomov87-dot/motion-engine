@@ -44,6 +44,14 @@
             "a": 1
           },
           "angle_degrees": 0
+        },
+        "mask": {
+          "shape": "ellipse",
+          "x": 0,
+          "y": 0,
+          "width": 820,
+          "height": 250,
+          "inverted": false
         }
       },
       {
