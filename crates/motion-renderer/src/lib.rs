@@ -57,6 +57,18 @@ pub enum RenderError {
     Image(String),
 }
 
+/// Read image dimensions without decoding the full pixel buffer.
+pub fn image_dimensions(path: &Path) -> Result<(u32, u32), RenderError> {
+    let (width, height) = image::image_dimensions(path)
+        .map_err(|error| RenderError::Image(format!("{} ({error})", path.display())))?;
+    let pixel_count = (width as usize).checked_mul(height as usize)
+        .ok_or(RenderError::FrameTooLarge)?;
+    if width == 0 || height == 0 || pixel_count > 40_000_000 {
+        return Err(RenderError::FrameTooLarge);
+    }
+    Ok((width, height))
+}
+
 fn load_image_assets(
     project: &Project,
     asset_root: Option<&Path>,
