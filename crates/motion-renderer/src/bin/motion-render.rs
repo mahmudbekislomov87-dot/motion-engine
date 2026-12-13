@@ -1,5 +1,5 @@
 use motion_core::Project;
-use motion_renderer::{export_mp4, render_png, RenderOptions};
+use motion_renderer::{export_mp4_with_assets, render_png_with_assets, RenderOptions};
 use std::env;
 use std::fs;
 use std::path::PathBuf;
@@ -50,6 +50,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let project_path = project_path.ok_or("--project is required")?;
     let output_path = output_path.ok_or("--output is required")?;
     let font_path = font_path.ok_or("--font is required")?;
+    let asset_root = project_path.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
 
     let bytes = fs::read(&project_path)?;
     let project: Project = serde_json::from_slice(&bytes)?;
@@ -83,22 +84,24 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if output_path.exists() && !overwrite {
             return Err(format!("output already exists: {}", output_path.display()).into());
         }
-        render_png(
+        render_png_with_assets(
             &project,
             time_seconds,
             &font_path,
             &output_path,
+            Some(asset_root),
             RenderOptions::default(),
         )?;
         println!("Preview frame written to {}", output_path.display());
         return Ok(());
     }
 
-    export_mp4(
+    export_mp4_with_assets(
         &project,
         &font_path,
         &output_path,
         &ffmpeg_path,
+        Some(asset_root),
         RenderOptions::default(),
         overwrite,
     )?;
