@@ -338,6 +338,20 @@ function App() {
     setPreviewImage(null);
   };
 
+  const applyProjectCommand = async (command: Record<string, unknown>) => {
+    try {
+      const next = await invoke<string>("apply_project_command", {
+        projectJson,
+        commandJson: JSON.stringify(command),
+      });
+      commitProject(next);
+      return true;
+    } catch (error) {
+      setProjectMessage(`Edit command failed: ${String(error)}`);
+      return false;
+    }
+  };
+
   const undoProject = () => {
     if (!undoStack.length) return;
     const previous = undoStack[undoStack.length - 1];
@@ -740,20 +754,19 @@ function App() {
   };
 
   const updateSelectedTransform = (field: TransformKey, value: number) => {
-    if (!Number.isFinite(value) || selectedIndex < 0) return;
-    const next = JSON.parse(projectJson) as typeof initialProject;
-    const transform = next.composition.layers[selectedIndex].transform;
-    if (!transform) return;
-    transform[field] = field === "opacity" ? Math.min(1, Math.max(0, value)) : value;
-    commitProject(JSON.stringify(next));
+    if (!Number.isFinite(value) || selectedIndex < 0 || !selectedProjectLayer?.transform) return;
+    const bounded = field === "opacity" ? Math.min(1, Math.max(0, value)) : value;
+    void applyProjectCommand({
+      command: "set_transform", layer_id: String(selectedProjectLayer.id), property: field, value: bounded,
+    });
   };
 
   const updateSelectedText = (value: string) => {
     if (selectedIndex < 0 || selectedProjectLayer?.kind !== "text") return;
-    const next = JSON.parse(projectJson) as typeof initialProject;
-    next.composition.layers[selectedIndex].text = value;
-    commitProject(JSON.stringify(next));
-    setLayers((current) => current.map((layer) => layer.id === selectedLayer ? { ...layer, name: value || "Text layer" } : layer));
+    void applyProjectCommand({ command: "set_text", layer_id: String(selectedProjectLayer.id), text: value })
+      .then((applied) => {
+        if (applied) setLayers((current) => current.map((layer) => layer.id === selectedLayer ? { ...layer, name: value || "Text layer" } : layer));
+      });
   };
 
   const updateSelectedDimension = (field: "width" | "height" | "font_size", value: number) => {
@@ -777,10 +790,11 @@ function App() {
   };
 
   const updateSelectedEffect = (field: "blur_radius" | "glow_radius", value: number) => {
-    if (!Number.isFinite(value) || selectedIndex < 0) return;
-    const next = JSON.parse(projectJson) as typeof initialProject;
-    next.composition.layers[selectedIndex][field] = Math.min(64, Math.max(0, value));
-    commitProject(JSON.stringify(next));
+    if (!Number.isFinite(value) || selectedIndex < 0 || !selectedProjectLayer) return;
+    void applyProjectCommand({
+      command: "set_effect", layer_id: String(selectedProjectLayer.id),
+      effect: field, value: Math.min(64, Math.max(0, value)),
+    });
   };
 
   const addTransformKeyframes = () => {
@@ -867,13 +881,15 @@ function App() {
   };
 
   const deleteSelectedLayer = () => {
-    if (selectedIndex < 0) return;
-    const next = JSON.parse(projectJson) as typeof initialProject;
-    next.composition.layers.splice(selectedIndex, 1);
-    commitProject(JSON.stringify(next));
-    const remaining = layers.filter((layer) => layer.id !== selectedLayer);
-    setLayers(remaining);
-    setSelectedLayer(remaining[0]?.id ?? 0);
+    if (selectedIndex < 0 || !selectedProjectLayer) return;
+    const deletedId = selectedLayer;
+    void applyProjectCommand({ command: "delete_layer", layer_id: String(selectedProjectLayer.id) })
+      .then((applied) => {
+        if (!applied) return;
+        const remaining = layers.filter((layer) => layer.id !== deletedId);
+        setLayers(remaining);
+        setSelectedLayer(remaining[0]?.id ?? 0);
+      });
   };
 
   useEffect(() => {
