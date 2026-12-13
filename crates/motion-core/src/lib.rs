@@ -938,6 +938,10 @@ mod tests {
                 if shape.motion_path.is_some() && shape.blend_mode == BlendMode::Normal
         ));
         assert!(matches!(
+            &project.composition.layers[1],
+            Layer::Shape(shape) if shape.blur_radius == 2.0
+        ));
+        assert!(matches!(
             &project.composition.layers[0],
             Layer::Shape(shape) if shape.mask.is_some()
         ));
