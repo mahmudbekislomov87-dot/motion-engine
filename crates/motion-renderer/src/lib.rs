@@ -1312,6 +1312,14 @@ mod tests {
     use image::GenericImageView;
 
     #[test]
+    fn quality_presets_map_to_expected_h264_settings() {
+        assert_eq!(VideoQuality::Draft.ffmpeg_settings(), ("28", "veryfast"));
+        assert_eq!(VideoQuality::Standard.ffmpeg_settings(), ("23", "medium"));
+        assert_eq!(VideoQuality::High.ffmpeg_settings(), ("18", "slow"));
+        assert_eq!(VideoQuality::Maximum.ffmpeg_settings(), ("15", "slow"));
+    }
+
+    #[test]
     fn split_png_frames_reads_concatenated_png_streams() {
         let mut first = Vec::new();
         let mut second = Vec::new();
