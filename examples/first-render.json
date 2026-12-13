@@ -1,0 +1,156 @@
+{
+  "schema_version": "0.2",
+  "name": "Motion Engine — First Render",
+  "composition": {
+    "width": 1280,
+    "height": 720,
+    "fps": 30,
+    "duration_seconds": 4,
+    "layers": [
+      {
+        "kind": "shape",
+        "id": "background-panel",
+        "shape": "rectangle",
+        "width": 820,
+        "height": 250,
+        "fill": {
+          "r": 0.1,
+          "g": 0.18,
+          "b": 0.3,
+          "a": 1
+        },
+        "start_seconds": 0,
+        "end_seconds": 4,
+        "transform": {
+          "x": 640,
+          "y": 360,
+          "scale_x": 1,
+          "scale_y": 1,
+          "rotation_degrees": 0,
+          "opacity": 1
+        },
+        "animation": {}
+      },
+      {
+        "kind": "shape",
+        "id": "accent-circle",
+        "shape": "ellipse",
+        "width": 150,
+        "height": 150,
+        "fill": {
+          "r": 0.98,
+          "g": 0.55,
+          "b": 0.18,
+          "a": 1
+        },
+        "start_seconds": 0,
+        "end_seconds": 4,
+        "transform": {
+          "x": 240,
+          "y": 360,
+          "scale_x": 1,
+          "scale_y": 1,
+          "rotation_degrees": 0,
+          "opacity": 1
+        },
+        "animation": {
+          "x": {
+            "keyframes": [
+              {
+                "time_seconds": 0,
+                "value": 160,
+                "easing": "ease_out"
+              },
+              {
+                "time_seconds": 2,
+                "value": 240,
+                "easing": "linear"
+              }
+            ]
+          },
+          "scale_x": {
+            "keyframes": [
+              {
+                "time_seconds": 0,
+                "value": 0.2,
+                "easing": "ease_out"
+              },
+              {
+                "time_seconds": 0.8,
+                "value": 1,
+                "easing": "linear"
+              }
+            ]
+          },
+          "scale_y": {
+            "keyframes": [
+              {
+                "time_seconds": 0,
+                "value": 0.2,
+                "easing": "ease_out"
+              },
+              {
+                "time_seconds": 0.8,
+                "value": 1,
+                "easing": "linear"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "kind": "text",
+        "id": "main-title",
+        "text": "MOTION ENGINE",
+        "font_family": "Arial",
+        "font_size": 84,
+        "fill": {
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
+        },
+        "start_seconds": 0.2,
+        "end_seconds": 4,
+        "transform": {
+          "x": 390,
+          "y": 385,
+          "scale_x": 1,
+          "scale_y": 1,
+          "rotation_degrees": 0,
+          "opacity": 1
+        },
+        "animation": {
+          "x": {
+            "keyframes": [
+              {
+                "time_seconds": 0.2,
+                "value": 300,
+                "easing": "ease_out"
+              },
+              {
+                "time_seconds": 1.5,
+                "value": 390,
+                "easing": "linear"
+              }
+            ]
+          },
+          "opacity": {
+            "keyframes": [
+              {
+                "time_seconds": 0.2,
+                "value": 0,
+                "easing": "ease_in"
+              },
+              {
+                "time_seconds": 0.9,
+                "value": 1,
+                "easing": "linear"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}
