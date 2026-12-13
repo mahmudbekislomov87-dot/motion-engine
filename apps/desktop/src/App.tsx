@@ -240,7 +240,8 @@ function App() {
       setAiResponse(result);
       try {
         const preview = await invoke<AiEditPreview>("preview_ai_edit_plan", { projectJson, planJson: result.text });
-        setAiPreview(preview);\n        setAiPreviewImage(null);
+        setAiPreview(preview);
+        setAiPreviewImage(null);
       } catch (error) {
         setAiPlanError(String(error));
       }
