@@ -1188,6 +1188,79 @@ fn remove_ai_provider(app: AppHandle, budget_lock: State<'_, Arc<Mutex<()>>>, pr
     Ok(store.providers)
 }
 
+#[cfg(test)]
+mod ai_edit_plan_tests {
+    use super::*;
+
+    fn empty_project() -> String {
+        serde_json::json!({
+            "schema_version":"0.2",
+            "name":"AI Plan Test",
+            "composition":{"width":1920,"height":1080,"fps":30.0,"duration_seconds":10.0,"layers":[]}
+        }).to_string()
+    }
+
+    #[test]
+    fn previews_text_shape_and_keyframe_operations_as_valid_project_data() {
+        let plan = serde_json::json!({
+            "version":1,
+            "summary":"Create an animated title card",
+            "operations":[
+                {"op":"add_text","id":"ai-title-1","text":"MOTION ENGINE","font_size":72.0,"fill":"#FFFFFF","start_seconds":0.0,"end_seconds":5.0,"x":960.0,"y":540.0},
+                {"op":"add_keyframe","layer_id":"ai-title-1","property":"y","time_seconds":0.0,"value":620.0,"easing":"ease_out"},
+                {"op":"add_shape","id":"ai-shape-1","shape":"ellipse","width":320.0,"height":320.0,"fill":"#FF8800","start_seconds":0.0,"end_seconds":5.0,"x":960.0,"y":540.0}
+            ]
+        });
+        let preview = preview_ai_edit_plan(empty_project(), plan.to_string()).unwrap();
+        let project: Project = serde_json::from_str(&preview.project_json).unwrap();
+        project.validate().unwrap();
+        assert_eq!(project.composition.layers.len(), 2);
+        assert_eq!(preview.changes.len(), 3);
+    }
+
+    #[test]
+    fn rejects_unknown_layers_duplicate_ids_and_unsupported_shapes() {
+        let unknown_layer = serde_json::json!({
+            "version":1,"summary":"Invalid","operations":[
+                {"op":"set_text","layer_id":"missing","text":"No"}
+            ]
+        });
+        assert!(preview_ai_edit_plan(empty_project(), unknown_layer.to_string()).is_err());
+
+        let duplicate_id = serde_json::json!({
+            "version":1,"summary":"Duplicate","operations":[
+                {"op":"add_text","id":"same","text":"A","font_size":40.0,"fill":"#FFFFFF","start_seconds":0.0,"end_seconds":2.0,"x":10.0,"y":10.0},
+                {"op":"add_text","id":"same","text":"B","font_size":40.0,"fill":"#FFFFFF","start_seconds":0.0,"end_seconds":2.0,"x":20.0,"y":20.0}
+            ]
+        });
+        assert!(preview_ai_edit_plan(empty_project(), duplicate_id.to_string()).is_err());
+
+        let bad_shape = serde_json::json!({
+            "version":1,"summary":"Bad shape","operations":[
+                {"op":"add_shape","id":"bad","shape":"triangle","width":10.0,"height":10.0,"fill":"#FFFFFF","start_seconds":0.0,"end_seconds":2.0,"x":0.0,"y":0.0}
+            ]
+        });
+        assert!(preview_ai_edit_plan(empty_project(), bad_shape.to_string()).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_colors_and_out_of_composition_timing() {
+        let bad_color = serde_json::json!({
+            "version":1,"summary":"Bad color","operations":[
+                {"op":"add_text","id":"bad-color","text":"A","font_size":40.0,"fill":"not-a-color","start_seconds":0.0,"end_seconds":2.0,"x":0.0,"y":0.0}
+            ]
+        });
+        assert!(preview_ai_edit_plan(empty_project(), bad_color.to_string()).is_err());
+
+        let bad_timing = serde_json::json!({
+            "version":1,"summary":"Bad timing","operations":[
+                {"op":"add_text","id":"bad-time","text":"A","font_size":40.0,"fill":"#FFFFFF","start_seconds":0.0,"end_seconds":12.0,"x":0.0,"y":0.0}
+            ]
+        });
+        assert!(preview_ai_edit_plan(empty_project(), bad_timing.to_string()).is_err());
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(Mutex::new(VideoFrameCache::default()))
