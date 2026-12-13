@@ -122,7 +122,8 @@ fn delete_project_media(asset_id: String, project_path: String, project_json: St
         return Err("This media asset is used by a timeline layer. Remove that layer before deleting the asset.".into());
     }
     let asset = assets.remove(index);
-    let file_name = PathBuf::from(&asset.relative_path).file_name()
+    let relative_path = PathBuf::from(&asset.relative_path);
+    let file_name = relative_path.file_name()
         .ok_or_else(|| "Media asset path is invalid.".to_string())?;
     let media_file = folder.join(file_name);
     if media_file.exists() {
