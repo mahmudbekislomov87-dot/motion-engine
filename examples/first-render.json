@@ -144,7 +144,8 @@
               "easing": "ease_in_out"
             }
           ]
-        }
+        },
+        "blur_radius": 2
       },
       {
         "kind": "text",
