@@ -94,3 +94,7 @@
 .media-kind.video{background:#293a48;color:#8ec9ed}.media-kind.audio{background:#3b3028;color:#e5b58a}.media-kind.font{background:#293b32;color:#91d0ae}
 .media-meta{display:grid;gap:4px;min-width:0}.media-meta b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;font-weight:500;color:#d9dbe4}.media-meta small{font:9px 'Cascadia Mono',Consolas,monospace;color:#777d8c}
 .media-import-more{width:100%;margin-top:10px}
+
+.media-item{position:relative;padding-right:32px}
+.media-remove{position:absolute;right:7px;top:50%;transform:translateY(-50%);width:22px;height:22px;border:1px solid #49343b;border-radius:5px;background:#2a2026;color:#f29aa7;font-size:16px;line-height:1}
+.media-remove:hover{background:#452832}
