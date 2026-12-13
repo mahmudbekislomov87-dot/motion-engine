@@ -38,3 +38,27 @@ On macOS/Linux, pass the path to a .ttf/.otf font file available on your system.
 - The renderer creates temporary PNG frames, then asks FFmpeg to encode H.264 MP4.
 - FFmpeg is invoked directly as a process; command strings are not passed through a shell.
 - Audio, masks, gradients, blend modes, motion blur, GPU acceleration, and advanced typography are not supported yet.
+
+## Use through MCP
+
+Build the renderer binary:
+
+```powershell
+cargo build --release -p motion-renderer
+```
+
+Install the Python MCP package from the repository's `python` directory:
+
+```powershell
+pip install -e .\python
+```
+
+Configure these environment variables before starting the MCP server:
+
+- `MOTION_ENGINE_WORKSPACE`: a dedicated folder containing project JSON files and fonts, and where output MP4 files may be written.
+- `MOTION_RENDER_BIN`: full path to `motion-render.exe` (for example, `C:\path\to\motion-engine\target\release\motion-render.exe`). If omitted, `motion-render` must be available on PATH.
+- `MOTION_FFMPEG_BIN`: optional full path to FFmpeg. If omitted, the renderer looks for `ffmpeg` on PATH.
+
+The MCP server exposes `render_project`. It accepts project, output, and font paths relative to the workspace. It rejects paths that escape the workspace and does not overwrite existing output unless `overwrite=true` is explicitly requested.
+
+The MCP server can render an existing JSON project, but it does not yet expose tools to create or edit scene layers. Those are the next integration milestone.
