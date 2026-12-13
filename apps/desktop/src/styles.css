@@ -110,3 +110,41 @@
 .layer-timing-grid{margin-top:12px;margin-bottom:14px}
 
 .audio-clip{overflow:hidden;display:flex;align-items:center;padding:2px 3px}.audio-waveform{height:100%;width:100%;display:flex;align-items:center;justify-content:space-between;gap:1px;pointer-events:none}.audio-waveform span{display:block;flex:1;min-width:1px;border-radius:1px;background:#69c5d5;opacity:.9}
+
+
+.render-queue {
+  margin: 0;
+  padding: 10px 22px 12px;
+  border-bottom: 1px solid var(--border, #292a32);
+  background: var(--panel, #17181f);
+}
+.render-queue-heading, .render-queue-detail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.render-queue-heading { font-size: 11px; letter-spacing: .08em; }
+.render-queue-heading span, .render-queue-detail { color: var(--muted, #9a9ba8); }
+.render-queue-heading button {
+  border: 1px solid var(--border, #383944);
+  border-radius: 6px;
+  padding: 5px 10px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.render-progress-track {
+  height: 6px;
+  margin: 9px 0 7px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: #292a34;
+}
+.render-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: #8b7cff;
+  transition: width .18s ease;
+}
+.render-queue-detail { font-size: 11px; }
