@@ -17,3 +17,4 @@ motion-core = { path = "../../../crates/motion-core" }
 motion-renderer = { path = "../../../crates/motion-renderer" }
 serde_json = "1"
 base64 = "0.22"
+png = "0.18"
