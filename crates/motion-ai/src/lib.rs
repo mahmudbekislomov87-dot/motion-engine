@@ -382,7 +382,9 @@ mod tests {
     fn endpoint_must_be_https_except_loopback() {
         assert!(validate_endpoint("https://api.example.com/v1").is_ok());
         assert!(validate_endpoint("http://localhost:8080/v1").is_ok());
-        assert_eq!(validate_endpoint("http://example.com").unwrap_err(), AiConfigError::EndpointMustUseHttps);\n        assert_eq!(validate_endpoint("http://localhost.evil.example").unwrap_err(), AiConfigError::EndpointMustUseHttps);\n        assert_eq!(validate_endpoint("https://").unwrap_err(), AiConfigError::InvalidEndpoint);
+        assert_eq!(validate_endpoint("http://example.com").unwrap_err(), AiConfigError::EndpointMustUseHttps);
+        assert_eq!(validate_endpoint("http://localhost.evil.example").unwrap_err(), AiConfigError::EndpointMustUseHttps);
+        assert_eq!(validate_endpoint("https://").unwrap_err(), AiConfigError::InvalidEndpoint);
         assert_eq!(validate_endpoint("https://user:pass@example.com").unwrap_err(), AiConfigError::EndpointContainsCredentials);
     }
 
