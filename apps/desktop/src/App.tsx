@@ -35,6 +35,7 @@ function App() {
   const [playbackSettings, setPlaybackSettings] = useState<{ fontPath: string; ffmpegPath: string | null } | null>(null);
   const [playbackStatus, setPlaybackStatus] = useState("Stopped");
   const frameCache = useRef(new Map<string, string>());
+  const frameRequests = useRef(new Map<string, Promise<string>>());
   const playbackRun = useRef(0);
   const [undoStack, setUndoStack] = useState<string[]>([]);
   const [redoStack, setRedoStack] = useState<string[]>([]);
@@ -191,18 +192,25 @@ function App() {
     const cacheKey = `${projectJson}::${fontPath}::${ffmpegPath ?? ""}::${frameIndex}`;
     const cached = frameCache.current.get(cacheKey);
     if (cached) return cached;
-    const image = await invoke<string>("render_preview_frame", {
+    const pending = frameRequests.current.get(cacheKey);
+    if (pending) return pending;
+    const request = invoke<string>("render_preview_frame", {
       projectJson, fontPath,
       timeSeconds: Math.min(frameIndex / frameRate, Math.max(0, duration - 0.001)),
       projectPath: projectPath ?? "", ffmpegPath,
+    }).then((image) => {
+      frameCache.current.set(cacheKey, image);
+      while (frameCache.current.size > 24) {
+        const oldest = frameCache.current.keys().next().value;
+        if (oldest === undefined) break;
+        frameCache.current.delete(oldest);
+      }
+      return image;
+    }).finally(() => {
+      frameRequests.current.delete(cacheKey);
     });
-    frameCache.current.set(cacheKey, image);
-    while (frameCache.current.size > 24) {
-      const oldest = frameCache.current.keys().next().value;
-      if (oldest === undefined) break;
-      frameCache.current.delete(oldest);
-    }
-    return image;
+    frameRequests.current.set(cacheKey, request);
+    return request;
   };
 
   const startPlayback = async () => {
