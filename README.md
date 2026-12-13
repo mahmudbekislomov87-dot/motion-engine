@@ -29,7 +29,7 @@ The engine is independent of any AI provider. Claude, GPT, Gemini, and other sys
 - Composition layer ordering
 - Optional linear gradients for rectangle and ellipse shapes
 - Normal, Multiply, Screen, Add, and Overlay compositing modes for text and shape layers
-- Local-space rectangle and ellipse alpha masks, including inverted masks
+- Local-space rectangle and ellipse alpha masks with inverted modes and adjustable feathered alpha edges
 - Per-layer Gaussian blur with premultiplied-alpha filtering and compositing
 - Per-layer additive outer glow generated from the layer alpha silhouette
 - Per-layer colored drop shadows with independent X/Y offsets and Gaussian blur
@@ -39,14 +39,14 @@ The engine is independent of any AI provider. Claude, GPT, Gemini, and other sys
 - Workspace-restricted file paths and explicit overwrite controls
 - Rust and Python CI workflows
 
-The renderer is an early CPU-based 2D prototype. It is not yet a full professional editor or an After Effects replacement. Audio, feathered masks, nested track matte dependencies, motion blur, GPU acceleration, radial gradients, advanced typography, 3D, and a full professional VFX pipeline are not implemented yet. The complete Claude-local-MCP workflow has not yet been manually verified.
+The renderer is an early CPU-based 2D prototype. It is not yet a full professional editor or an After Effects replacement. Audio, nested track matte dependencies, motion blur, GPU acceleration, radial gradients, advanced typography, 3D, and a full professional VFX pipeline are not implemented yet. The complete Claude-local-MCP workflow has not yet been manually verified.
 
 ## Development priorities
 
 1. Unify project validation so Rust remains the authoritative schema implementation.
 2. Verify the complete MCP workflow from Claude.
 3. Add path tangent controls, path-following orientation, and richer animation controls.
-4. Expand compositing with nested track matte graphs, feathered masks, advanced blend modes, color effects, and particles.
+4. Expand compositing with nested track matte graphs, advanced blend modes, color effects, and particles.
 5. Expand into 3D, audio, and production rendering.
 
 ## Repository layout
