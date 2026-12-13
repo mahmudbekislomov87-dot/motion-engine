@@ -636,7 +636,7 @@ mod tests {
                     transform: Transform { x: 100.0, y: 540.0, ..Transform::default() },
                     blend_mode: BlendMode::Normal,
                     motion_path: None,
-            mask: None,
+                    mask: None,
                     animation: TransformAnimation {
                         x: ScalarTrack {
                             keyframes: vec![
@@ -756,6 +756,7 @@ mod tests {
             animation: TransformAnimation::default(),
             blend_mode: BlendMode::Normal,
             motion_path: None,
+            mask: None,
         }));
         assert_eq!(project.validate(), Ok(()));
     }
@@ -780,6 +781,7 @@ mod tests {
             animation: TransformAnimation::default(),
             blend_mode: BlendMode::Normal,
             motion_path: None,
+            mask: None,
         }));
         assert_eq!(project.validate(), Err(ProjectError::InvalidGradientAngle));
     }
