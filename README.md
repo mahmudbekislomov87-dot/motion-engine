@@ -25,10 +25,11 @@ The engine is independent of any AI provider. Claude, GPT, Gemini, and other sys
 - Text, rectangle, and ellipse layers
 - 2D transforms: position, scale, rotation, opacity
 - Scalar keyframe tracks with Linear, Ease In, Ease Out, and Ease In Out interpolation
+- Timed cubic Bezier motion paths for text and shape layers, with continuous multi-segment curves
 - Composition layer ordering
 - Optional linear gradients for rectangle and ellipse shapes
 - Project validation and atomic JSON writes in the MCP layer
-- MCP tools for project creation, layer editing, transform/keyframe changes, validation, PNG preview, and MP4 export
+- MCP tools for project creation, layer editing, transform/keyframe changes, Bezier path editing, validation, PNG preview, and MP4 export
 - Workspace-restricted file paths and explicit overwrite controls
 - Rust and Python CI workflows
 
