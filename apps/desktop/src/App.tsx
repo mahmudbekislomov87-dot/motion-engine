@@ -216,7 +216,7 @@ function App() {
           pixel_width: asset.pixel_width, pixel_height: asset.pixel_height, duration_seconds: asset.duration_seconds,
         })),
         render_state: renderJobs.map((job) => ({
-          status: job.status, stage: job.stage, progress: job.progress, message: job.message,
+          status: job.status, stage: job.stage, progress: job.progress,
         })).slice(0, 25),
       };
       const fullPrompt = "You are the AI Director for Motion Engine. Return ONLY one valid JSON object, no markdown fences and no extra prose. Create a concise editable plan. Never claim edits have already been applied. Use only these operations:\n" +
