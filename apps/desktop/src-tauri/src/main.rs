@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use motion_core::Project;
-use motion_renderer::{render_frame, render_png, RenderOptions};
+use motion_renderer::{export_mp4, render_frame, render_png, RenderOptions};
 use base64::Engine as _;
 use std::fs;
 use std::path::PathBuf;
@@ -130,6 +130,41 @@ fn render_preview(
 }
 
 #[tauri::command]
+async fn export_video(
+    project_json: String,
+    font_path: String,
+    output_path: String,
+    ffmpeg_path: String,
+    overwrite: bool,
+) -> Result<String, String> {
+    let project = parse_valid_project(&project_json)?;
+    let font = PathBuf::from(font_path);
+    let output = PathBuf::from(output_path);
+    let ffmpeg = PathBuf::from(ffmpeg_path);
+    if !font.is_file() {
+        return Err(format!("Font file does not exist: {}", font.display()));
+    }
+    if !ffmpeg.is_file() {
+        return Err(format!("FFmpeg executable does not exist: {}", ffmpeg.display()));
+    }
+    if output.extension().and_then(|value| value.to_str()) != Some("mp4") {
+        return Err("Video output path must use the .mp4 extension.".into());
+    }
+    if let Some(parent) = output.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)
+                .map_err(|error| format!("Could not create export directory: {error}"))?;
+        }
+    }
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        export_mp4(&project, &font, &output, &ffmpeg, RenderOptions::default(), overwrite)
+            .map_err(|error| format!("Video export failed: {error}"))?;
+        Ok::<String, String>(output.to_string_lossy().into_owned())
+    }).await.map_err(|error| format!("Export task failed: {error}"))??;
+    Ok(result)
+}
+
+#[tauri::command]
 fn render_preview_frame(
     project_json: String,
     font_path: String,
@@ -174,7 +209,8 @@ fn main() {
             save_project,
             load_project,
             render_preview,
-            render_preview_frame
+            render_preview_frame,
+            export_video
         ])
         .run(tauri::generate_context!())
         .expect("error while running Motion Engine Studio");
