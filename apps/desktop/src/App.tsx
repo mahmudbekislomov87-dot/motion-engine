@@ -258,6 +258,20 @@ function App() {
       next.composition.fps = Math.min(240, Math.max(1, value));
     } else {
       next.composition.duration_seconds = Math.min(3600, Math.max(0.1, value));
+      const newDuration = next.composition.duration_seconds;
+      for (const layer of next.composition.layers) {
+        const previousStart = Number(layer.start_seconds ?? 0);
+        const previousEnd = Number(layer.end_seconds ?? newDuration);
+        layer.start_seconds = Math.max(0, Math.min(previousStart, newDuration - 0.01));
+        layer.end_seconds = Math.min(newDuration, Math.max(layer.start_seconds + 0.01, previousEnd));
+        for (const track of Object.values(layer.animation ?? {}) as Array<{ keyframes?: Array<{ time_seconds: number }> }>) {
+          if (track.keyframes) track.keyframes = track.keyframes.filter((frame) => frame.time_seconds <= newDuration);
+        }
+        if (Array.isArray(layer.motion_path?.segments)) {
+          layer.motion_path.segments = layer.motion_path.segments.filter((segment: { end_seconds: number }) => segment.end_seconds <= newDuration);
+          if (!layer.motion_path.segments.length) delete layer.motion_path;
+        }
+      }
     }
     commitProject(JSON.stringify(next));
     if (field === "duration_seconds") setPreviewTime((time) => Math.min(time, next.composition.duration_seconds));
