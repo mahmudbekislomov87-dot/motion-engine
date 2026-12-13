@@ -884,6 +884,7 @@ enum AiEditOperation {
         start_seconds: f64, end_seconds: f64, x: f64, y: f64,
     },
     SetText { layer_id: String, text: String },
+    SetTiming { layer_id: String, start_seconds: f64, end_seconds: f64 },
     SetFill { layer_id: String, fill: String },
     SetEffect { layer_id: String, effect: String, value: f64 },
     SetTransform { layer_id: String, property: String, value: f64 },
@@ -1010,6 +1011,24 @@ fn preview_ai_edit_plan(project_json: String, plan_json: String) -> Result<AiEdi
                 }
                 layer["text"] = serde_json::Value::String(text.clone());
                 changes.push(format!("Update text on layer {layer_id}"));
+            }
+            AiEditOperation::SetTiming { layer_id, start_seconds, end_seconds } => {
+                let composition_duration = project.get("composition")
+                    .and_then(|value| value.get("duration_seconds"))
+                    .and_then(|value| value.as_f64())
+                    .ok_or("Project composition has an invalid duration.")?;
+                if !start_seconds.is_finite() || !end_seconds.is_finite()
+                    || start_seconds < 0.0 || end_seconds <= start_seconds
+                    || end_seconds > composition_duration {
+                    return Err(format!(
+                        "Layer timing must satisfy 0 <= start < end <= composition duration ({composition_duration:.3}s)."
+                    ));
+                }
+                let layer = ai_plan_layer_mut(&mut project, &layer_id)?;
+                let object = layer.as_object_mut().ok_or("AI target layer is invalid.")?;
+                object.insert("start_seconds".into(), serde_json::json!(start_seconds));
+                object.insert("end_seconds".into(), serde_json::json!(end_seconds));
+                changes.push(format!("Set layer {layer_id} timing to {start_seconds:.2}–{end_seconds:.2}s"));
             }
             AiEditOperation::SetFill { layer_id, fill } => {
                 let color = ai_plan_color(&fill)?;
@@ -1261,6 +1280,35 @@ mod ai_edit_plan_tests {
         project.validate().unwrap();
         assert_eq!(project.composition.layers.len(), 2);
         assert_eq!(preview.changes.len(), 3);
+    }
+
+    #[test]
+    fn previews_layer_timing_edits_and_rejects_invalid_ranges() {
+        let valid = serde_json::json!({
+            "version":1,
+            "summary":"Retiming a title",
+            "operations":[
+                {"op":"add_text","id":"timed-title","text":"HELLO","font_size":64.0,"fill":"#FFFFFF","start_seconds":0.0,"end_seconds":5.0,"x":100.0,"y":100.0},
+                {"op":"set_timing","layer_id":"timed-title","start_seconds":2.0,"end_seconds":8.0}
+            ]
+        });
+        let preview = preview_ai_edit_plan(empty_project(), valid.to_string()).unwrap();
+        let project: Project = serde_json::from_str(&preview.project_json).unwrap();
+        project.validate().unwrap();
+        let layer = &project.composition.layers[0];
+        assert_eq!(layer.start_seconds, 2.0);
+        assert_eq!(layer.end_seconds, 8.0);
+        assert_eq!(preview.changes.len(), 2);
+
+        let invalid = serde_json::json!({
+            "version":1,
+            "summary":"Invalid timing",
+            "operations":[
+                {"op":"add_text","id":"bad-range","text":"HELLO","font_size":64.0,"fill":"#FFFFFF","start_seconds":0.0,"end_seconds":5.0,"x":100.0,"y":100.0},
+                {"op":"set_timing","layer_id":"bad-range","start_seconds":8.0,"end_seconds":8.0}
+            ]
+        });
+        assert!(preview_ai_edit_plan(empty_project(), invalid.to_string()).is_err());
     }
 
     #[test]
