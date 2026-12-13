@@ -280,6 +280,21 @@ def _validate_project(project: Any) -> None:
                     raise ValueError("Opacity keyframe values must be between 0 and 1.")
                 previous = time
 
+    for index, layer in enumerate(layers):
+        matte = layer.get("track_matte")
+        if matte is None:
+            continue
+        prefix = f"layers[{index}].track_matte"
+        if not isinstance(matte, dict):
+            raise ValueError(f"{prefix} must be an object.")
+        source_id = matte.get("source_layer_id")
+        if not isinstance(source_id, str) or not source_id.strip():
+            raise ValueError(f"{prefix}.source_layer_id must be a non-empty layer ID.")
+        if source_id == layer["id"] or source_id not in ids:
+            raise ValueError(f"{prefix}.source_layer_id must reference a different existing layer.")
+        if matte.get("mode", "alpha") not in {"alpha", "alpha_inverted", "luma", "luma_inverted"}:
+            raise ValueError(f"{prefix}.mode must be alpha, alpha_inverted, luma, or luma_inverted.")
+
 
 def _read_project(project_path: str) -> tuple[Path, dict[str, Any]]:
     path = _workspace_path(project_path, must_exist=True)
@@ -351,6 +366,7 @@ def engine_capabilities() -> dict[str, list[str]]:
             "set per-layer Gaussian blur radius",
             "set and clear per-layer additive outer glow",
             "set and clear colored offset drop shadows on text and shape layers",
+            "set and clear alpha, inverted alpha, luma, and inverted luma track mattes using another layer",
             "apply and clear linear gradients on shape layers",
             "set and replace transform-channel keyframes",
             "update static layer transforms",
@@ -369,7 +385,7 @@ def engine_capabilities() -> dict[str, list[str]]:
             "interactive timeline preview",
             "reorder layers",
             "3D scenes and cameras",
-            "track mattes, feathered masks, color correction, particles, and advanced compositing",
+            "feathered masks, color correction, particles, nested track matte dependencies, and advanced compositing",
             "audio tracks and audio mixing",
             "GPU rendering",
         ],
@@ -547,6 +563,52 @@ def set_blend_mode(
     layer["blend_mode"] = blend_mode
     _write_project(path, project)
     return {"status": "success", "layer_id": layer_id, "blend_mode": blend_mode}
+
+
+@mcp.tool()
+def set_track_matte(
+    project_path: str,
+    layer_id: str,
+    source_layer_id: str,
+    mode: str = "alpha",
+) -> dict[str, Any]:
+    """Use another layer as an alpha or luminance matte for this layer.
+
+    Supported modes: alpha, alpha_inverted, luma, and luma_inverted.
+    The matte source is used as a control layer and is hidden from final output.
+    """
+    if mode not in {"alpha", "alpha_inverted", "luma", "luma_inverted"}:
+        raise ValueError("mode must be alpha, alpha_inverted, luma, or luma_inverted.")
+    if not isinstance(source_layer_id, str) or not source_layer_id.strip():
+        raise ValueError("source_layer_id must be a non-empty layer ID.")
+    path, project = _read_project(project_path)
+    layers = project["composition"]["layers"]
+    target = next((item for item in layers if item["id"] == layer_id), None)
+    source = next((item for item in layers if item["id"] == source_layer_id), None)
+    if target is None:
+        raise ValueError(f"Target layer not found: {layer_id}")
+    if source is None:
+        raise ValueError(f"Matte source layer not found: {source_layer_id}")
+    if layer_id == source_layer_id:
+        raise ValueError("A layer cannot use itself as its track matte.")
+    target["track_matte"] = {"source_layer_id": source_layer_id, "mode": mode}
+    _write_project(path, project)
+    return {"status": "success", "layer_id": layer_id, "track_matte": target["track_matte"]}
+
+
+@mcp.tool()
+def clear_track_matte(project_path: str, layer_id: str) -> dict[str, str]:
+    """Remove the track matte reference from a text or shape layer."""
+    path, project = _read_project(project_path)
+    target = next(
+        (item for item in project["composition"]["layers"] if item["id"] == layer_id),
+        None,
+    )
+    if target is None:
+        raise ValueError(f"Layer not found: {layer_id}")
+    target.pop("track_matte", None)
+    _write_project(path, project)
+    return {"status": "success", "layer_id": layer_id, "track_matte": "cleared"}
 
 
 @mcp.tool()
