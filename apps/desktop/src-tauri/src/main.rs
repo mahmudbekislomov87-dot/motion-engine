@@ -20,7 +20,8 @@ fn engine_status() -> serde_json::Value {
             "gradients and blend modes",
             "masks, blur, glow and drop shadows",
             "track mattes",
-            "PNG frame preview"
+            "PNG frame preview",
+            "validated project file open and save"
         ],
         "limitations": [
             "3D rendering is not implemented",
@@ -30,13 +31,51 @@ fn engine_status() -> serde_json::Value {
     })
 }
 
-#[tauri::command]
-fn validate_project(project_json: String) -> Result<String, String> {
-    let project: Project = serde_json::from_str(&project_json)
+fn parse_valid_project(project_json: &str) -> Result<Project, String> {
+    let project: Project = serde_json::from_str(project_json)
         .map_err(|error| format!("Project JSON could not be parsed: {error}"))?;
     project.validate()
         .map_err(|error| format!("Project validation failed: {error}"))?;
+    Ok(project)
+}
+
+#[tauri::command]
+fn validate_project(project_json: String) -> Result<String, String> {
+    let project = parse_valid_project(&project_json)?;
     Ok(project.name)
+}
+
+#[tauri::command]
+fn save_project(project_json: String, file_path: String) -> Result<String, String> {
+    let project = parse_valid_project(&project_json)?;
+    let path = PathBuf::from(file_path);
+    if path.extension().and_then(|value| value.to_str()) != Some("motionproj") {
+        return Err("Project files must use the .motionproj extension.".into());
+    }
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)
+                .map_err(|error| format!("Could not create project directory: {error}"))?;
+        }
+    }
+    let serialized = serde_json::to_vec_pretty(&project)
+        .map_err(|error| format!("Could not serialize project: {error}"))?;
+    fs::write(&path, serialized)
+        .map_err(|error| format!("Could not save project: {error}"))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn load_project(file_path: String) -> Result<String, String> {
+    let path = PathBuf::from(file_path);
+    if path.extension().and_then(|value| value.to_str()) != Some("motionproj") {
+        return Err("Project files must use the .motionproj extension.".into());
+    }
+    let contents = fs::read_to_string(&path)
+        .map_err(|error| format!("Could not read project file: {error}"))?;
+    let project = parse_valid_project(&contents)?;
+    serde_json::to_string(&project)
+        .map_err(|error| format!("Could not serialize loaded project: {error}"))
 }
 
 #[tauri::command]
@@ -47,10 +86,7 @@ fn render_preview(
     time_seconds: f64,
     overwrite: bool,
 ) -> Result<String, String> {
-    let project: Project = serde_json::from_str(&project_json)
-        .map_err(|error| format!("Project JSON could not be parsed: {error}"))?;
-    project.validate()
-        .map_err(|error| format!("Project validation failed: {error}"))?;
+    let project = parse_valid_project(&project_json)?;
 
     if !time_seconds.is_finite()
         || time_seconds < 0.0
@@ -95,6 +131,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             engine_status,
             validate_project,
+            save_project,
+            load_project,
             render_preview
         ])
         .run(tauri::generate_context!())
