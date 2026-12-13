@@ -54,6 +54,8 @@ pub struct TextLayer {
     pub glow_radius: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drop_shadow: Option<DropShadow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track_matte: Option<TrackMatte>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -93,6 +95,25 @@ pub struct LinearGradient {
 }
 
 /// A colored shadow cast by the alpha silhouette of a layer.
+/// Matte extraction method applied to a target layer's rendered pixels.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackMatteMode {
+    #[default]
+    Alpha,
+    AlphaInverted,
+    Luma,
+    LumaInverted,
+}
+
+/// References another layer as the visibility source for this layer.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TrackMatte {
+    pub source_layer_id: String,
+    #[serde(default)]
+    pub mode: TrackMatteMode,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct DropShadow {
     pub color: Color,
@@ -473,6 +494,8 @@ pub enum ProjectError {
     InvalidBlurRadius,
     #[error("drop shadow color, offsets, or blur radius are invalid")]
     InvalidDropShadow,
+    #[error("track matte source layer does not exist or references itself")]
+    InvalidTrackMatte,
     #[error("Bezier motion path must contain at least one segment")]
     EmptyMotionPath,
     #[error("Bezier motion path contains invalid time or coordinates")]
@@ -565,6 +588,20 @@ impl Project {
                     validate_blur_radius(shape.blur_radius)?;
                     validate_blur_radius(shape.glow_radius)?;
                     if let Some(shadow) = shape.drop_shadow { validate_drop_shadow(shadow)?; }
+                }
+            }
+        }
+        for layer in &comp.layers {
+            let (layer_id, matte) = match layer {
+                Layer::Text(text) => (text.id.as_str(), text.track_matte.as_ref()),
+                Layer::Shape(shape) => (shape.id.as_str(), shape.track_matte.as_ref()),
+            };
+            if let Some(matte) = matte {
+                if matte.source_layer_id.trim().is_empty()
+                    || !layer_ids.contains(matte.source_layer_id.as_str())
+                    || matte.source_layer_id == layer_id
+                {
+                    return Err(ProjectError::InvalidTrackMatte);
                 }
             }
         }
@@ -692,6 +729,7 @@ mod tests {
                     blur_radius: 0.0,
                     glow_radius: 0.0,
                     drop_shadow: None,
+                    track_matte: None,
                     animation: TransformAnimation {
                         x: ScalarTrack {
                             keyframes: vec![
