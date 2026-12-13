@@ -2,7 +2,7 @@
 
 ## Current phase
 
-The `motion-ai` crate provides provider configuration validation, task capability requirements, cost estimation, deterministic route selection, and provider-specific request/response protocol builders. The Tauri desktop app provides provider settings and stores API keys in the operating system's credential vault. No HTTP request is sent yet.
+The `motion-ai` crate provides provider configuration validation, task capability requirements, cost estimation, deterministic route selection, and provider-specific request/response adapters. The Tauri desktop app stores API keys in the operating system's credential vault and can send explicitly approved provider requests. The initial AI Director now requests a structured edit plan, validates it against the current project schema, previews its changes, and applies it only after explicit user approval.
 
 ## Supported provider families
 
@@ -29,7 +29,7 @@ Custom endpoints must use HTTPS, except loopback HTTP endpoints for local develo
 - Routing is blocked until the user explicitly verifies pricing for the exact model; unknown pricing is never treated as free.
 - The request is blocked if the estimate would exceed the configured monthly budget.
 - Fallback candidates are returned only when the provider's fallback switch is enabled.
-- The router does not itself perform fallback requests. The future request executor must re-check permissions and budget immediately before each network request.
+- The router does not automatically perform fallback requests. The current request executor uses the selected provider only; no silent paid fallback occurs.
 
 Provider prices and reported usage are user-configurable/response-derived data, not live billing guarantees. Actual billing remains controlled by the provider.
 
@@ -39,9 +39,9 @@ The Rust crate builds and sends provider-specific requests for Gemini, Anthropic
 
 Unknown model pricing blocks routing until the user marks pricing as verified. Paid models also require explicit per-provider approval, and the default monthly budget in the desktop form is zero.
 
-## Desktop AI Director (initial advisory phase)
+## Desktop AI Director (first structured-edit phase)
 
-The desktop AI Director sends a user prompt together with composition dimensions, frame rate, duration, layer summaries, and the selected layer's basic properties. It displays the provider's response and reports estimated cost/usage. This first phase is advisory only: it does not modify the project or execute editor commands. The user must press Send to transmit data to the configured provider. Automatic paid fallback is not performed.
+The desktop AI Director sends a user prompt with composition settings and project-layer metadata. It asks the provider for a versioned JSON edit plan. The current bounded operation set supports adding text and geometric shape layers, updating text, setting visual transforms, and adding transform keyframes. A Rust-side preview command parses the plan, rejects unsupported operations, invalid colors, unknown layer IDs, duplicate IDs, invalid timing, non-finite values, and invalid project data, then returns a proposed project snapshot and change summary. The UI presents the summary and proposed changes with explicit Apply and Reject actions. Apply records the entire project change in the existing undo history. The user must press Send to transmit context to the configured provider and separately approve the plan before it modifies the project. Automatic paid fallback is not performed.
 
 Before transmission, the desktop command reserves the estimated cost in the provider's monthly spend ledger. If the request fails, it releases the reservation. On success, it reconciles the reservation with provider-reported token counts when available; missing token counts are estimated from the request. Provider settings writes share the same lock so editing settings cannot overwrite an in-flight reservation.
 
@@ -50,4 +50,4 @@ Before transmission, the desktop command reserves the estimated cost in the prov
 1. Add explicit cancellation controls for in-flight AI requests and mock HTTP server tests.
 2. Improve token estimation and expose a detailed per-provider usage ledger/reset period.
 3. Expand project context and structured AI Director plans.
-4. Add a typed, validated edit-command protocol with preview/review/apply and undo support.
+4. Expand the validated edit-command protocol and unify it with the manual editor command layer.
