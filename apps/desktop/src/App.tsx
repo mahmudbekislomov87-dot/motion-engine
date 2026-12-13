@@ -27,6 +27,7 @@ function App() {
   const [projectPath, setProjectPath] = useState<string | null>(null);
   const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
   const [audioWaveform, setAudioWaveform] = useState<number[]>([]);
+  const [audioWaveformSource, setAudioWaveformSource] = useState<string | null>(null);
   const [projectMessage, setProjectMessage] = useState("");
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [previewTime, setPreviewTime] = useState(0);
@@ -383,6 +384,7 @@ function App() {
       if (!ffmpegPath || Array.isArray(ffmpegPath)) return;
       const peaks = await invoke<number[]>("audio_waveform", { assetId: asset.id, projectPath, ffmpegPath });
       setAudioWaveform(peaks);
+      setAudioWaveformSource(selectedProjectLayer.source);
       setProjectMessage(`Waveform loaded · ${peaks.length} samples`);
     } catch (error) { setProjectMessage(String(error)); }
   };
@@ -628,7 +630,7 @@ function App() {
                   )].sort((left, right) => left - right);
                   return <div className="track-row" key={layer.id}>
                     <div className={projectLayer?.kind === "audio" ? "clip audio-clip" : "clip"} style={{ left: `${duration ? (Number(projectLayer?.start_seconds ?? 0) / duration) * 100 : 0}%`, width: `${duration ? (Math.max(0, Number(projectLayer?.end_seconds ?? duration) - Number(projectLayer?.start_seconds ?? 0)) / duration) * 100 : 0}%`, background: layer.color + "33", borderColor: layer.color }}>
-                      {projectLayer?.kind === "audio" && selectedLayer === layer.id && audioWaveform.length > 0 && <div className="audio-waveform">{audioWaveform.map((peak, peakIndex) => <span key={peakIndex} style={{ height: `${Math.max(2, peak * 100)}%` }} />)}</div>}
+                      {projectLayer?.kind === "audio" && selectedLayer === layer.id && audioWaveformSource === projectLayer.source && audioWaveform.length > 0 && <div className="audio-waveform">{audioWaveform.map((peak, peakIndex) => <span key={peakIndex} style={{ height: `${Math.max(2, peak * 100)}%` }} />)}</div>}
                     </div>
                     {keyframeTimes.map((time) => <button
                       key={time}
