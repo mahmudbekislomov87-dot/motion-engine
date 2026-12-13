@@ -341,6 +341,19 @@ pub fn export_mp4(
     options: RenderOptions,
     overwrite: bool,
 ) -> Result<(), RenderError> {
+    export_mp4_with_assets(project, font_path, output_path, ffmpeg_path, None, options, overwrite)
+}
+
+/// Export while resolving still-image sources relative to the project folder.
+pub fn export_mp4_with_assets(
+    project: &Project,
+    font_path: &Path,
+    output_path: &Path,
+    ffmpeg_path: &Path,
+    asset_root: Option<&Path>,
+    options: RenderOptions,
+    overwrite: bool,
+) -> Result<(), RenderError> {
     project.validate()?;
     if !project.composition.fps.is_finite()
         || project.composition.fps <= 0.0
@@ -364,7 +377,7 @@ pub fn export_mp4(
     for frame_index in 0..frame_count {
         let time = frame_index as f64 / project.composition.fps;
         let frame_path = temp_dir.path().join(format!("frame_{frame_index:06}.png"));
-        let pixels = render_frame_with_font(project, time, &font, options)?;
+        let pixels = render_frame_with_font(project, time, &font, asset_root, options)?;
         write_png(&pixels, project.composition.width, project.composition.height, &frame_path)?;
     }
 
