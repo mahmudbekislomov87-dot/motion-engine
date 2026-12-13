@@ -80,13 +80,13 @@ Status marks indicate code currently present in the repository; they do not impl
 - [x] Broader project-aware context: timeline ranges, animation tracks, effect stacks, asset metadata, and render-queue state (without local output paths)
 - [x] Natural-language brief to versioned structured edit-plan response (bounded first operation set)
 - [x] Provider-independent typed project command API for text/shape layer creation, transform, fill, timing, effects, blend modes, keyframes, masks, track mattes, gradients, shadows, and layer deletion; manual inspector edits and transform-keyframe creation use it
-- [x] Atomic batch command endpoint for multi-property edits with one undoable commit
-- [ ] Route the complete AI edit-plan operation set through the same typed command API (including creation, masks, mattes, gradients, and shadows)
+- [x] Atomic batch command endpoint and core transaction for multi-property edits with one undoable commit
+- [x] Route the complete current AI edit-plan operation set through the same typed command API (creation, transforms, timing, fills, effects, keyframes, masks, mattes, and blend modes)
 - [ ] Add an AI-disabled integration test proving project open/edit/save/preview/render paths do not initialize or contact providers
 - [x] Validate AI edit plans (text/shape creation, timing, fill, blur/glow, transforms, keyframes, geometric alpha masks, track mattes, and blend modes) against project schema and render a proposed frame before applying
 - [x] Review/apply/reject bounded AI edit plans; applied changes enter project undo history
 - [ ] Refine an existing plan conversationally and compare successive revisions
-- [x] Undoable AI plan application with a human-readable change summary
+- [x] Undoable AI plan application with a human-readable change summary and affected-layer selection
 - [ ] Expand AI operation coverage across effects, masks, compositing, media, and timeline systems
 - [ ] AI-assisted layout, animation, effects, tracking, compositing, and troubleshooting
 
