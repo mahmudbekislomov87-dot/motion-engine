@@ -18,11 +18,12 @@
 - [ ] Add project file read/write helpers and schema examples
 
 ## Milestone 2 — First rendered output
-- [ ] Add a simple 2D preview renderer
-- [ ] Render text and rectangle/ellipse layers
-- [ ] Add frame sampling at composition FPS
-- [ ] Export a short MP4 through an FFmpeg integration
+- [x] Add a simple CPU 2D frame renderer
+- [x] Render text and rectangle/ellipse layers
+- [x] Sample frames at composition FPS
+- [x] Export MP4 through local FFmpeg CLI
 - [ ] Add render progress and structured error reporting
+- [ ] Add a preview image command and more renderer tests
 
 ## Milestone 3 — Agent control
 - [ ] Connect Python MCP server to the Rust core
