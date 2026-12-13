@@ -184,6 +184,13 @@ function App() {
     setLayers((current) => current.map((layer) => layer.id === selectedLayer ? { ...layer, name: value || "Text layer" } : layer));
   };
 
+  const updateSelectedEffect = (field: "blur_radius" | "glow_radius", value: number) => {
+    if (!Number.isFinite(value) || selectedIndex < 0) return;
+    const next = JSON.parse(projectJson) as typeof initialProject;
+    next.composition.layers[selectedIndex][field] = Math.min(64, Math.max(0, value));
+    commitProject(JSON.stringify(next));
+  };
+
   const addTransformKeyframes = () => {
     if (selectedIndex < 0 || !selectedProjectLayer) return;
     const next = JSON.parse(projectJson) as typeof initialProject;
@@ -314,7 +321,7 @@ function App() {
               ))}
             </div>
             <p className="muted small">{selectedProjectLayer ? "Changes apply to the selected layer." : "Select a layer to edit its properties."}</p>
-            <div className="section-heading effects-heading">LAYER EFFECTS</div><div className="empty-effect">No effects applied</div>
+            <div className="section-heading effects-heading">LAYER EFFECTS</div><div className="property-grid"><label>Gaussian blur<input type="number" min="0" max="64" step="0.5" value={Number(selectedProjectLayer?.blur_radius ?? 0)} onChange={(event) => updateSelectedEffect("blur_radius", Number(event.target.value))} disabled={!selectedProjectLayer} /></label><label>Outer glow<input type="number" min="0" max="64" step="0.5" value={Number(selectedProjectLayer?.glow_radius ?? 0)} onChange={(event) => updateSelectedEffect("glow_radius", Number(event.target.value))} disabled={!selectedProjectLayer} /></label></div>
           </div>
           {assistantOpen && <div className="assistant-panel"><div className="assistant-title"><span className="sparkle">✦</span><b>AI Assistant</b><span className="beta">PREVIEW</span></div><p>AI provider connections are not implemented yet.</p><div className="assistant-prompt"><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe the motion design you want..." /><button type="button" disabled={!prompt.trim()} title="AI actions are not available yet">↑</button></div><button type="button" className="provider-button" disabled>Configure AI providers <span>→</span></button></div>}
         </aside>
