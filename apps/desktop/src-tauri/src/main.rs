@@ -116,7 +116,7 @@ fn delete_project_media(asset_id: String, project_path: String, project_json: St
     let asset = &assets[index];
     let project = parse_valid_project(&project_json)?;
     if project.composition.layers.iter().any(|layer| matches!(layer, Layer::Image(image) if image.source == asset.relative_path) || matches!(layer, Layer::Video(video) if video.source == asset.relative_path)) {
-        return Err("This image is used by a timeline layer. Remove that layer before deleting the media asset.".into());
+        return Err("This media asset is used by a timeline layer. Remove that layer before deleting the asset.".into());
     }
     let asset = assets.remove(index);
     let file_name = PathBuf::from(&asset.relative_path).file_name()
