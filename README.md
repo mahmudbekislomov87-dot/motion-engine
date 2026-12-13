@@ -24,6 +24,7 @@ The engine is independent of any AI provider. Claude, GPT, Gemini, and other sys
 
 - Versioned project data model (schema 0.2)
 - Text, rectangle, and ellipse layers
+- Portable still-image layers with project-relative asset paths, transforms, keyframes, and CPU compositing
 - 2D transforms: position, scale, rotation, opacity
 - Scalar keyframe tracks with Linear, Ease In, Ease Out, and Ease In Out interpolation
 - Timed cubic Bezier motion paths for text and shape layers, with continuous multi-segment curves
