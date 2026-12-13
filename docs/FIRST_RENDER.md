@@ -59,6 +59,6 @@ Configure these environment variables before starting the MCP server:
 - `MOTION_RENDER_BIN`: full path to `motion-render.exe` (for example, `C:\path\to\motion-engine\target\release\motion-render.exe`). If omitted, `motion-render` must be available on PATH.
 - `MOTION_FFMPEG_BIN`: optional full path to FFmpeg. If omitted, the renderer looks for `ffmpeg` on PATH.
 
-The MCP server exposes `render_project`. It accepts project, output, and font paths relative to the workspace. It rejects paths that escape the workspace and does not overwrite existing output unless `overwrite=true` is explicitly requested.
+Available MCP tools include `create_project`, `add_text_layer`, `add_shape_layer`, `set_transform`, `set_keyframe`, `remove_layer`, `validate_project`, `preview_project`, and `render_project`. Project, font, preview, and output paths are relative to the configured workspace. Paths that escape the workspace are rejected. Existing project, preview, and video files are not overwritten unless the relevant `overwrite=true` option is explicitly requested.
 
-The MCP server can render an existing JSON project, but it does not yet expose tools to create or edit scene layers. Those are the next integration milestone.
+The project-editing bridge currently validates the 0.2 JSON schema in Python before atomic writes; the Rust core independently validates projects before rendering. PNG preview uses the Rust CPU renderer at a requested timeline time. This remains an early 2D prototype, not a complete professional editor.
