@@ -113,7 +113,7 @@ fn load_video_assets(
     time_seconds: f64,
     asset_root: Option<&Path>,
     ffmpeg_path: Option<&Path>,
-    persistent_cache: Option<&mut VideoFrameCache>,
+    mut persistent_cache: Option<&mut VideoFrameCache>,
 ) -> Result<HashMap<String, DecodedImage>, RenderError> {
     let active = project.composition.layers.iter().filter_map(|layer| {
         if let Layer::Video(video) = layer {
@@ -1093,6 +1093,24 @@ fn blend_channel(mode: BlendMode, source: f64, backdrop: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn video_frame_cache_reuses_frames_and_evicts_oldest_entries() {
+        let mut cache = VideoFrameCache::default();
+        for index in 0..VideoFrameCache::MAX_ENTRIES {
+            cache.insert(format!("frame-{index}"), DecodedImage {
+                width: 1, height: 1, rgba: vec![index as u8, 0, 0, 255],
+            });
+        }
+        assert_eq!(cache.get("frame-0").unwrap().rgba[0], 0);
+        cache.insert("frame-new".into(), DecodedImage {
+            width: 1, height: 1, rgba: vec![99, 0, 0, 255],
+        });
+        assert!(cache.get("frame-1").is_none(), "least recently used frame should be evicted");
+        assert!(cache.get("frame-0").is_some(), "recently accessed frame should remain cached");
+        assert!(cache.get("frame-new").is_some());
+        assert_eq!(cache.entries.len(), VideoFrameCache::MAX_ENTRIES);
+    }
 
     #[test]
     fn draws_a_rectangle_into_the_frame_buffer() {
