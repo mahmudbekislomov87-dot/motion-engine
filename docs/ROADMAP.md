@@ -1,28 +1,26 @@
 # Roadmap
 
-The roadmap prioritizes the product promise: a beginner can create a polished, editable motion-design result without first learning a professional editor. Advanced capability remains available through the Studio experience.
+The roadmap builds a professional motion-design studio whose defining advantage is deeply integrated AI assistance. AI and manual editing must operate on the same editable project and the same engine capabilities.
 
-Status marks describe repository implementation, not a claim that a feature has passed full end-to-end product testing.
+Status marks indicate code currently present in the repository; they do not imply complete end-to-end validation or professional production readiness.
 
 ## Milestone 0 — Product and repository foundation
 
 - [x] Create repository and initial architecture
 - [x] Add Rust workspace and core crate
 - [x] Add Python MCP server scaffold
-- [x] Establish the product direction: approachable creation first, professional depth on demand
+- [x] Establish product direction: professional creative capability with AI-assisted operation and full manual control
 - [ ] Select and document project license after review
-- [ ] Define measurable first-time-user usability tests
+- [ ] Define performance and visual-quality benchmarks
 
-## Milestone 1 — Core project and rendering foundation
+## Milestone 1 — Core project, animation, and rendering foundation
 
 - [x] Define portable, versioned project data structures
 - [x] Add text and geometric shape layer types
-- [x] Add 2D transform properties and scalar keyframe tracks
+- [x] Add 2D transforms and scalar keyframe tracks
 - [x] Add Linear, Ease In, Ease Out, and Ease In Out interpolation
 - [x] Validate composition, layer timing, colors, transforms, and keyframes
-- [x] Evaluate a layer transform at a timeline time
 - [x] Add unit tests for interpolation, validation, and JSON round-tripping
-- [x] Add project JSON read/write helpers and an example project
 - [x] Add CPU 2D frame renderer and PNG preview
 - [x] Render text and rectangle/ellipse layers
 - [x] Add portable still-image layer model and rendering
@@ -30,104 +28,104 @@ Status marks describe repository implementation, not a claim that a feature has 
 - [x] Add frame-based render progress and structured error reporting
 - [ ] Expand renderer tests for edge cases and visual correctness
 
-## Milestone 2 — Desktop Studio and usable editing loop
+## Milestone 2 — Desktop studio and media timeline
 
 - [x] Tauri 2 + React/TypeScript desktop editor foundation
 - [x] Native project open/save and Rust-side validation
 - [x] Timeline layer selection, transform inspector, and keyframe editing
 - [x] Undo/redo project history
 - [x] Portable project media library with import and removal
-- [x] Place still images on the timeline with transform animation and preview/export
-- [x] Add initial video clip layer model, source offset, playback rate, transform animation, and FFmpeg frame compositing
-- [x] Probe optional video dimensions/duration with ffprobe and auto-fit video layers
-- [x] Add audio clip layer model with source trims, speed, volume, and fades
-- [x] Mix multiple audio clips into MP4 exports through FFmpeg
-- [x] Generate audio waveform peak data and display it in timeline clips
-- [x] Add sequential frame-by-frame preview playback and bounded media/frame caches
-- [x] Add three-frame batched FFmpeg image2pipe prefetch for sequential video preview
-- [x] Add persistent multi-job render queue with progress, cancellation, and reordering
+- [x] Still-image timeline layers and preview/export
+- [x] Initial video clip layer model, source offset, playback rate, transform animation, and FFmpeg compositing
+- [x] Optional ffprobe metadata and aspect-ratio-preserving video auto-fit
+- [x] Audio clip model with trims, speed, volume, and fades
+- [x] Multi-track audio mixdown during MP4 export
+- [x] Audio waveform peak analysis and timeline display
+- [x] Sequential frame-by-frame CPU preview with bounded media/frame caches
+- [x] Batched FFmpeg video-frame prefetch
+- [x] Persistent multi-job render queue with progress, cancellation, and reordering
 - [x] Restore queued jobs after restart and requeue interrupted jobs from frame 1
-- [x] Add Draft, Standard, High and Maximum H.264 encoding quality presets
-- [ ] Add frame-accurate scrubbing and visual trim handles
-- [ ] Add waveform caching, real-time audio playback, and audio scrubbing
-- [ ] Keep FFmpeg decoder processes alive across batches and improve preview responsiveness
-- [ ] Remove avoidable technical setup from common preview/export workflows (font and FFmpeg discovery, clear setup guidance)
-- [ ] Complete Windows desktop CI and manual end-to-end verification on a real Windows machine
+- [x] Draft, Standard, High and Maximum H.264 export quality presets
+- [ ] Frame-accurate scrubbing and visual trim handles
+- [ ] Waveform caching, real-time audio playback, and audio scrubbing
+- [ ] Persistent decoder sessions and responsive preview improvements
+- [ ] Automatic media/font/FFmpeg discovery and clear diagnostics
+- [ ] Complete Windows desktop CI and manual end-to-end verification
 
-## Milestone 3 — Create mode: make the first result effortless
+## Milestone 3 — Professional 2D motion-design workflow
 
-- [ ] Design Create mode around outcomes, templates, and imported media—not technical panels
-- [ ] Add first-run welcome flow with a skip option and a “make your first animation” path
-- [ ] Add guided creation recipes: animated title, photo motion, logo reveal, social clip, simple explainer
-- [ ] Add task-specific presets with sensible defaults and editable results
-- [ ] Add direct-manipulation controls for common motion (move, scale, rotate, fade, timing)
-- [ ] Add contextual plain-language help and non-blocking tips
-- [ ] Add a visible route from every simplified control to its detailed Studio equivalent
-- [ ] Test common tasks with users who have never used a professional editor
+- [ ] Professional timeline: track grouping, parenting, precompositions, markers, snapping, trimming, and time remapping
+- [ ] Graph editor with Bezier handles, velocity controls, and animation presets
+- [ ] Advanced typography, text-on-path, text animators, and variable-font support
+- [ ] Shape layers, vector paths, path operators, and reusable shape systems
+- [ ] Professional masks, mattes, blend modes, and nested compositing graphs
+- [ ] Motion blur, color correction, particles, distortions, and expanded effect stack
+- [ ] Expressions/procedural animation with sandboxing and validation
+- [ ] Reusable presets, templates, and asset libraries
 
-## Milestone 4 — AI Director and safe automation
+## Milestone 4 — AI Provider Manager and AI Director
 
-- [ ] Add provider-independent AI interface and multi-provider manager
-- [ ] Support user-configured providers/models without requiring any provider
-- [ ] Add explicit permissions, per-provider usage limits, and spending caps
-- [ ] Never silently fall back to a paid provider or exceed the configured budget
-- [ ] Convert natural-language goals into a structured, reviewable edit plan
-- [ ] Show affected layers, timing, and effects before applying multi-step changes
-- [ ] Apply validated project actions with undo/redo support
-- [ ] Allow users to refine, reject, or manually edit AI suggestions
-- [ ] Add AI-assisted scene layout, motion presets, captions, and timing suggestions
-- [ ] Add mock-provider tests; never require live paid API calls in CI
+- [ ] Provider-independent AI interface and adapter architecture
+- [ ] Provider manager for user-configured services and compatible endpoints
+- [ ] Secure local credential storage; never store secrets in project files or repository
+- [ ] Model capability registry and task-based model selection
+- [ ] User-controlled routing, fallback, per-provider limits, and spending caps
+- [ ] Explicit consent before paid requests or budget/permission boundary changes
+- [ ] Project-aware context: selected objects, timeline ranges, assets, settings, and render state
+- [ ] Natural-language brief to structured creative plan
+- [ ] Typed engine command layer shared by AI and manual operations
+- [ ] Preview/review/apply/refine/reject workflow for multi-step AI edits
+- [ ] Undoable AI operations and clear change summaries
+- [ ] AI-assisted layout, animation, effects, tracking, compositing, and troubleshooting
+- [ ] Mock-provider tests; CI must not require live paid API calls
 
-## Milestone 5 — Professional depth without beginner friction
+## Milestone 5 — 3D scene and motion graphics
 
-- [x] Cubic Bezier motion paths with timed, continuous segments
-- [x] Local-space rectangle and ellipse alpha masks with inversion and feathering
-- [x] Normal, Multiply, Screen, Add, and Overlay layer blend modes
-- [x] Linear gradients on rectangle and ellipse shapes
-- [x] Per-layer Gaussian blur, additive outer glow, and colored drop shadows
-- [x] Layer-referenced alpha, inverted alpha, luma, and inverted luma track mattes
-- [ ] Visual Graph Editor with understandable handles and useful defaults
-- [ ] Advanced typography controls
-- [ ] Nested render/compositing graph and dependency visualization
-- [ ] Color adjustments, particles, motion blur, and richer effects
-- [ ] Frame-accurate timeline editing and advanced keyframe tools
-- [ ] Keyboard shortcuts and customizable workspaces
+- [ ] 3D scene graph, transforms, cameras, lights, and materials
+- [ ] Mesh and asset import with a documented interchange strategy
+- [ ] Keyframed camera and object animation
+- [ ] 3D text and procedural geometry
+- [ ] 2D/3D compositing and render passes
+- [ ] Optional Blender integration for selected advanced workflows
+- [ ] AI-assisted scene blocking, lighting, camera setup, and animation
 
-## Milestone 6 — Performance and production workflow
+## Milestone 6 — VFX, tracking, and advanced compositing
 
-- [ ] Profile preview, decoding, compositing, and export on low- and mid-range hardware
-- [ ] Add proxy media and configurable preview quality
-- [ ] Add persistent decoder sessions and smarter frame caching
-- [ ] Design a GPU renderer behind a stable renderer interface
-- [ ] Add GPU acceleration where it improves real workloads, with CPU fallback
-- [ ] Improve render cancellation, recovery, diagnostics, and export presets
-- [ ] Add automated visual regression tests for representative projects
+- [ ] Planar and point tracking
+- [ ] Rotoscoping/masking assistance with editable results
+- [ ] Keying and matte refinement
+- [ ] Particle and procedural simulation systems
+- [ ] Advanced color pipeline and grading tools
+- [ ] Depth, optical-flow, and motion-analysis tools where feasible
+- [ ] Layered compositing graph with diagnostics and caching
 
-## Milestone 7 — 3D, VFX, and extensibility
+## Milestone 7 — Performance and production rendering
 
-- [ ] 3D scene model, cameras, lights, and materials
-- [ ] Optional Blender integration for selected workflows
-- [ ] Particles, tracking, advanced compositing, and production VFX
+- [ ] Profile preview, decoding, compositing, and export on low/mid/high-end hardware
+- [ ] Proxy media, preview quality controls, and background caching
+- [ ] Design GPU renderer behind a stable renderer interface
+- [ ] GPU acceleration with CPU fallback
+- [ ] Render farm/distributed rendering exploration (optional, not required)
+- [ ] Color management, image sequences, alpha export, and professional codecs
+- [ ] Render diagnostics, crash recovery, and automated visual regression suite
+
+## Milestone 8 — Extensibility, APIs, and release
+
 - [ ] Plugin interface and documented extension SDK
 - [ ] Python SDK and REST API
-- [ ] Security review and package distribution
-
-## Milestone 8 — Reliability and release
-
-- [ ] Unify project validation so Rust remains the authoritative schema implementation
-- [ ] Verify complete MCP workflows with Claude and other compatible agents
-- [ ] Full Windows install, update, project migration, and uninstall tests
-- [ ] Accessibility and keyboard navigation review
-- [ ] Test project portability and recovery after crashes
+- [ ] Keep MCP as an optional integration for external agents
+- [ ] Security review of plugins, expressions, media paths, and AI command execution
+- [ ] Full install/update/migration/uninstall tests
+- [ ] Accessibility, keyboard navigation, and workspace customization
 - [ ] Publish supported-feature matrix and known limitations
-- [ ] Choose and publish repository license after legal and distribution review
+- [ ] Choose and publish repository license after review
 
 ## Product constraints
 
-- The desktop editor must remain useful without AI or a cloud account.
-- MCP is an optional integration, not the primary product interface.
-- Create mode and Studio mode must edit the same underlying project format.
-- AI actions must produce editable project data and remain reviewable/reversible.
-- Local rendering remains supported; cloud rendering is optional.
-- Do not mark milestones complete based only on code being committed. Require tests and an end-to-end workflow.
-
+- Professional capabilities must remain accessible through direct manual controls.
+- AI is deeply integrated but optional; core editing and local rendering do not require an AI provider.
+- AI and manual workflows operate on the same project model and engine.
+- AI creates editable project elements, not only flattened output.
+- No silent paid provider fallback or unexpected API spending.
+- Local rendering remains supported; cloud services are optional.
+- Do not mark a milestone complete based only on code being committed; require tests and end-to-end validation.
