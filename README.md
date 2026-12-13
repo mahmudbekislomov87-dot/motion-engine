@@ -1,8 +1,8 @@
 # Motion Engine
 
-Open-source, AI-controllable professional motion design engine.
+Open-source, AI-assisted professional motion design engine and standalone desktop studio.
 
-Motion Engine is a reusable creative engine that AI agents and applications can control through stable interfaces. It is not initially a desktop editor.
+Motion Engine combines a provider-independent creative engine with **Motion Engine Studio**, a desktop editor where AI automates complex workflows while users retain direct control over every editable project element. MCP remains an optional integration for external agents.
 
 ## Vision
 
@@ -12,7 +12,8 @@ Provide professional motion-design capabilities: scene composition, 2D and 3D gr
 
 - **Rust Core** — portable scene data, 2D layers, transform animation, validation.
 - **CPU 2D Renderer** — initial PNG frame rendering and FFmpeg-backed MP4 export for text, rectangles, and ellipses.
-- **Python MCP Server** — exposes engine capabilities to Claude and other MCP-compatible agents.
+- **Desktop Studio (in development)** — Tauri 2 + React/TypeScript desktop application, designed around a visual editor and optional multi-provider AI assistant.
+- **Python MCP Server** — exposes engine capabilities to Claude and other MCP-compatible agents as an optional integration.
 - **Python SDK** — planned developer interface for automation and integrations.
 - **REST API** — planned interface for external applications and agents.
 - **Media integrations** — FFmpeg for media I/O and Blender for selected 3D workflows, respecting their respective licenses.
@@ -40,6 +41,20 @@ The engine is independent of any AI provider. Claude, GPT, Gemini, and other sys
 - Rust and Python CI workflows
 
 The renderer is an early CPU-based 2D prototype. It is not yet a full professional editor or an After Effects replacement. Audio, nested track matte dependencies, motion blur, GPU acceleration, radial gradients, advanced typography, 3D, and a full professional VFX pipeline are not implemented yet. The complete Claude-local-MCP workflow has not yet been manually verified.
+
+## Desktop Studio status
+
+The initial Tauri 2 + React/TypeScript application shell is now in `apps/desktop/`. It contains the first workspace layout: media panel, composition viewer area, timeline/layer list, inspector, and AI assistant panel. The current UI is a scaffold only: project open/save, renderer preview, property editing, media import, export, and provider connections are not wired up yet. A Windows CI workflow checks the frontend build and Tauri crate.
+
+The intended local development entry point is:
+
+```powershell
+cd apps/desktop
+npm install
+npm run tauri dev
+```
+
+This requires the Rust toolchain and the Windows desktop build prerequisites for Tauri. No Motion Engine cloud server is required.
 
 ## Claude Desktop installation (Windows x64)
 
