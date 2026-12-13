@@ -111,6 +111,31 @@
               }
             ]
           }
+        },
+        "motion_path": {
+          "segments": [
+            {
+              "start_seconds": 0,
+              "end_seconds": 2,
+              "start": {
+                "x": 160,
+                "y": 360
+              },
+              "control1": {
+                "x": 175,
+                "y": 100
+              },
+              "control2": {
+                "x": 225,
+                "y": 100
+              },
+              "end": {
+                "x": 240,
+                "y": 360
+              },
+              "easing": "ease_in_out"
+            }
+          ]
         }
       },
       {
