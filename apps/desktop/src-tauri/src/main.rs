@@ -20,6 +20,8 @@ struct MediaAsset {
     pixel_width: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pixel_height: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    duration_seconds: Option<f64>,
 }
 
 fn media_folder(project_path: &str) -> Result<PathBuf, String> {
@@ -51,6 +53,35 @@ fn read_media_manifest(folder: &PathBuf) -> Result<Vec<MediaAsset>, String> {
     serde_json::from_slice(&bytes).map_err(|error| format!("Media manifest is invalid: {error}"))
 }
 
+/// Probe optional video metadata when ffprobe is available on PATH.
+/// Import remains usable without FFmpeg/ffprobe; unknown fields are left empty.
+fn probe_video_metadata(path: &std::path::Path) -> (Option<u32>, Option<u32>, Option<f64>) {
+    let output = match Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", "v:0",
+            "-show_entries", "stream=width,height:format=duration", "-of", "json"])
+        .arg(path)
+        .output()
+    {
+        Ok(output) if output.status.success() => output,
+        _ => return (None, None, None),
+    };
+    let value: serde_json::Value = match serde_json::from_slice(&output.stdout) {
+        Ok(value) => value,
+        Err(_) => return (None, None, None),
+    };
+    let stream = value.get("streams").and_then(|items| items.as_array())
+        .and_then(|items| items.first());
+    let width = stream.and_then(|item| item.get("width")).and_then(|value| value.as_u64())
+        .and_then(|value| u32::try_from(value).ok()).filter(|value| *value > 0);
+    let height = stream.and_then(|item| item.get("height")).and_then(|value| value.as_u64())
+        .and_then(|value| u32::try_from(value).ok()).filter(|value| *value > 0);
+    let duration = value.get("format").and_then(|item| item.get("duration"))
+        .and_then(|value| value.as_str().and_then(|text| text.parse::<f64>().ok())
+            .or_else(|| value.as_f64()))
+        .filter(|value| value.is_finite() && *value > 0.0);
+    (width, height, duration)
+}
+
 #[tauri::command]
 fn import_project_media(file_paths: Vec<String>, project_path: String) -> Result<Vec<MediaAsset>, String> {
     if file_paths.is_empty() { return Ok(read_media_manifest(&media_folder(&project_path)?)?); }
@@ -70,6 +101,9 @@ fn import_project_media(file_paths: Vec<String>, project_path: String) -> Result
         let dimensions = if kind == "image" {
             Some(image_dimensions(&source).map_err(|error| format!("Invalid image {}: {error}", source.display()))?)
         } else { None };
+        let (video_width, video_height, video_duration) = if kind == "video" {
+            probe_video_metadata(&source)
+        } else { (None, None, None) };
         let original_name = source.file_name().and_then(|value| value.to_str()).unwrap_or("media");
         let safe_stem = source.file_stem().and_then(|value| value.to_str()).unwrap_or("media")
             .chars().map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' })
@@ -85,8 +119,9 @@ fn import_project_media(file_paths: Vec<String>, project_path: String) -> Result
                 .and_then(|value| value.to_str()).unwrap_or("project"), unique),
             kind: kind.to_string(),
             size_bytes: metadata.len(),
-            pixel_width: dimensions.map(|value| value.0),
-            pixel_height: dimensions.map(|value| value.1),
+            pixel_width: dimensions.map(|value| value.0).or(video_width),
+            pixel_height: dimensions.map(|value| value.1).or(video_height),
+            duration_seconds: video_duration,
         });
     }
     let manifest = serde_json::to_vec_pretty(&assets)
