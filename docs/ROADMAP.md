@@ -15,26 +15,31 @@
 - [x] Validate composition, layer timing, colors, transforms, and keyframes
 - [x] Evaluate a layer transform at a timeline time
 - [x] Add unit tests for interpolation, validation, and JSON round-tripping
-- [ ] Add project file read/write helpers and schema examples
+- [x] Add project JSON read/write helpers and an example project
 
 ## Milestone 2 — First rendered output
 - [x] Add a simple CPU 2D frame renderer
 - [x] Render text and rectangle/ellipse layers
 - [x] Sample frames at composition FPS
 - [x] Export MP4 through local FFmpeg CLI
+- [x] Add a single-frame PNG preview command
 - [ ] Add render progress and structured error reporting
-- [ ] Add a preview image command and more renderer tests
+- [ ] Expand renderer tests for edge cases and visual correctness
 
 ## Milestone 3 — Agent control
-- [ ] Connect Python MCP server to the Rust core
-- [ ] Add tools to create projects and layers
-- [ ] Add tools to set keyframes and evaluate previews
-- [ ] Add render tool with safe output-path handling
-- [ ] Test end-to-end from Claude
+- [ ] Unify Python project validation with the Rust core (avoid schema drift)
+- [x] Add MCP tools to create projects and text/shape layers
+- [x] Add MCP tools to set transforms and keyframes
+- [x] Add MCP tools to remove and reorder layers
+- [x] Add MCP project validation and single-frame preview tools
+- [x] Add MP4 render tool with workspace-restricted paths
+- [x] Add Python CI and MCP validation/path-safety tests
+- [ ] Verify the complete workflow inside Claude using a local MCP connection
 
 ## Milestone 4 — Advanced 2D, compositing, and VFX
 - [ ] Bezier motion paths
 - [ ] Masks and blend modes
+- [ ] Gradients and shape fills
 - [ ] Advanced typography controls
 - [ ] Render graph and compositing
 - [ ] Blur, glow, color adjustments, and particles
