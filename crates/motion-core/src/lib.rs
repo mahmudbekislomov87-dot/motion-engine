@@ -597,6 +597,7 @@ impl Project {
 
 fn validate_drop_shadow(shadow: DropShadow) -> Result<(), ProjectError> {
     if !shadow.offset_x.is_finite() || !shadow.offset_y.is_finite()
+        || shadow.offset_x.abs() > 10_000.0 || shadow.offset_y.abs() > 10_000.0
         || !shadow.blur_radius.is_finite()
         || !(0.0..=64.0).contains(&shadow.blur_radius)
         || validate_color(&shadow.color).is_err()
@@ -709,6 +710,24 @@ mod tests {
     #[test]
     fn accepts_valid_project() {
         assert_eq!(sample_project().validate(), Ok(()));
+    }
+
+    #[test]
+    fn validates_drop_shadow_parameters() {
+        let mut project = sample_project();
+        if let Layer::Text(layer) = &mut project.composition.layers[0] {
+            layer.drop_shadow = Some(DropShadow {
+                color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.65 },
+                offset_x: 8.0,
+                offset_y: 12.0,
+                blur_radius: 6.0,
+            });
+        }
+        assert_eq!(project.validate(), Ok(()));
+        if let Layer::Text(layer) = &mut project.composition.layers[0] {
+            layer.drop_shadow.as_mut().unwrap().blur_radius = 65.0;
+        }
+        assert_eq!(project.validate(), Err(ProjectError::InvalidDropShadow));
     }
 
     #[test]
