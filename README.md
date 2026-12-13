@@ -65,7 +65,7 @@ Important limitations:
 - Audio is mixed into MP4 export but is not played in the preview.
 - Video preview/export uses local FFmpeg; some workflows ask the user to select its executable.
 - Rendering text requires a font file.
-- The initial provider manager is implemented: provider/model settings, secure credential save/delete commands, capability-based routing, cost estimates, and provider-specific HTTP execution. The AI Director currently supports a bounded first set of editable operations: add text/shape layers, update text, set visual transforms, and add transform keyframes. Proposed changes are validated and previewed before explicit Apply; applied changes enter Undo history. In-flight AI cancellation, mock-server connection tests, a unified command layer shared with manual editing, and broader effects/compositing/timeline operations remain planned.
+- The initial provider manager is implemented: provider/model settings, secure credential save/delete commands, capability-based routing, cost estimates, and provider-specific HTTP execution. The AI Director currently supports a bounded first set of editable operations: add text/shape layers, update text/fill colors, set blur/glow effects and visual transforms, and add transform keyframes. Proposed changes are validated and previewed before explicit Apply; applied changes enter Undo history. In-flight AI cancellation, mock-server connection tests, a unified command layer shared with manual editing, and broader effects/compositing/timeline operations remain planned.
 - 3D, GPU acceleration, advanced tracking, and a full production VFX pipeline remain planned.
 - CI and manual Windows end-to-end testing must be checked before calling the desktop app release-ready.
 
