@@ -104,7 +104,7 @@ function App() {
       const loadedLayers: Layer[] = parsed.composition.layers.map((layer, index) => ({
         id: index + 1,
         name: layer.kind === "text" ? String(layer.text || "Text layer") : layer.kind === "image" ? String(layer.source || "Image layer") : "Shape layer",
-        kind: layer.kind === "text" ? "Text" : layer.kind === "image" ? "Image" : "Shape",
+        kind: layer.kind === "text" ? "Text" : layer.kind === "image" ? "Image" : layer.kind === "video" ? "Video" : "Shape",
         color: layer.kind === "text" ? "#8b7cff" : layer.kind === "image" ? "#d4a85c" : "#4b9d8d",
       }));
       setLayers(loadedLayers);
@@ -163,8 +163,17 @@ function App() {
         filters: [{ name: "Font", extensions: ["ttf", "otf"] }],
       });
       if (!fontPath || Array.isArray(fontPath)) return;
+      const hasActiveVideo = document.composition.layers.some((layer) =>
+        layer.kind === "video" && previewTime >= Number(layer.start_seconds ?? 0) && previewTime < Number(layer.end_seconds ?? duration)
+      );
+      let ffmpegPath: string | null = null;
+      if (hasActiveVideo) {
+        const selectedFfmpeg = await open({ title: "Choose FFmpeg to decode video preview", multiple: false, filters: [{ name: "FFmpeg", extensions: ["exe"] }] });
+        if (!selectedFfmpeg || Array.isArray(selectedFfmpeg)) return;
+        ffmpegPath = selectedFfmpeg;
+      }
       const image = await invoke<string>("render_preview_frame", {
-        projectJson, fontPath, timeSeconds: Math.min(previewTime, duration - 0.001), projectPath: projectPath ?? "",
+        projectJson, fontPath, timeSeconds: Math.min(previewTime, duration - 0.001), projectPath: projectPath ?? "", ffmpegPath,
       });
       setPreviewImage(image);
       setProjectMessage("Preview rendered");
@@ -247,6 +256,38 @@ function App() {
     setLayers((current) => [{ id, name: asset.name, kind: "Image", color: "#d4a85c" }, ...current]);
     setSelectedLayer(id);
     setProjectMessage(`Added ${asset.name} to the timeline`);
+  };
+
+  const addVideoLayer = (asset: MediaAsset) => {
+    if (asset.kind !== "video") return;
+    if (!projectPath) {
+      setProjectMessage("Save the project before adding video layers.");
+      return;
+    }
+    const id = Math.max(0, ...layers.map((layer) => layer.id)) + 1;
+    const next = JSON.parse(projectJson) as typeof initialProject;
+    const videoLayer: ProjectLayer = {
+      kind: "video",
+      id: `video-${Date.now()}-${id}`,
+      source: asset.relative_path,
+      width: next.composition.width * 0.8,
+      height: next.composition.height * 0.8,
+      start_seconds: 0,
+      end_seconds: Math.min(5, next.composition.duration_seconds),
+      source_in_seconds: 0,
+      playback_rate: 1,
+      transform: {
+        x: next.composition.width / 2, y: next.composition.height / 2,
+        scale_x: 1, scale_y: 1, rotation_degrees: 0, opacity: 1,
+      },
+      animation: {},
+      blend_mode: "normal",
+    };
+    next.composition.layers.unshift(videoLayer);
+    commitProject(JSON.stringify(next));
+    setLayers((current) => [{ id, name: asset.name, kind: "Video", color: "#bd7c56" }, ...current]);
+    setSelectedLayer(id);
+    setProjectMessage(`Added ${asset.name} as a video layer · adjust its End time in the Inspector`);
   };
 
   const updateComposition = (field: "width" | "height" | "fps" | "duration_seconds", value: number) => {
@@ -473,7 +514,7 @@ function App() {
           {activePanel === "media" && <section className="panel-content">
             <div className="section-heading"><span>PROJECT MEDIA · {mediaAssets.length}</span><button type="button" className="small-plus" aria-label="Import media" onClick={importMedia}>+</button></div>
             {!mediaAssets.length ? <div className="empty-media"><div className="upload-icon">↑</div><b>Import your media</b><span>Images, video, audio and fonts are copied into a project asset folder.</span><button type="button" className="outline-button" onClick={importMedia}>Import files</button></div> :
-              <div className="media-list">{mediaAssets.map((asset) => <div className="media-item" key={asset.id}><span className={`media-kind ${asset.kind}`}>{asset.kind === "image" ? "IMG" : asset.kind === "video" ? "VID" : asset.kind === "audio" ? "AUD" : "FNT"}</span><span className="media-meta"><b title={asset.name}>{asset.name}</b><small>{asset.kind.toUpperCase()} · {asset.pixel_width && asset.pixel_height ? `${asset.pixel_width}×${asset.pixel_height} · ` : ""}{formatBytes(asset.size_bytes)}</small></span>{asset.kind === "image" && <button type="button" className="media-add" title={`Add ${asset.name} to timeline`} onClick={() => addImageLayer(asset)}>＋</button>}<button type="button" className="media-remove" title={`Remove ${asset.name}`} aria-label={`Remove ${asset.name}`} onClick={() => removeMedia(asset)}>×</button></div>)}</div>}
+              <div className="media-list">{mediaAssets.map((asset) => <div className="media-item" key={asset.id}><span className={`media-kind ${asset.kind}`}>{asset.kind === "image" ? "IMG" : asset.kind === "video" ? "VID" : asset.kind === "audio" ? "AUD" : "FNT"}</span><span className="media-meta"><b title={asset.name}>{asset.name}</b><small>{asset.kind.toUpperCase()} · {asset.pixel_width && asset.pixel_height ? `${asset.pixel_width}×${asset.pixel_height} · ` : ""}{formatBytes(asset.size_bytes)}</small></span>{asset.kind === "image" && <button type="button" className="media-add" title={`Add ${asset.name} to timeline`} onClick={() => addImageLayer(asset)}>＋</button>}{asset.kind === "video" && <button type="button" className="media-add" title={`Add ${asset.name} as video layer`} onClick={() => addVideoLayer(asset)}>＋</button>}<button type="button" className="media-remove" title={`Remove ${asset.name}`} aria-label={`Remove ${asset.name}`} onClick={() => removeMedia(asset)}>×</button></div>)}</div>}
             <button type="button" className="outline-button media-import-more" onClick={importMedia}>＋ Import more media</button>
           </section>}
           {activePanel === "effects" && <section className="panel-content"><div className="section-heading">EFFECT LIBRARY</div><p className="muted small">The native effect system is being connected.</p></section>}
@@ -553,7 +594,7 @@ function App() {
                 <label>Start (s)<input type="number" min="0" max={selectedProjectLayer.end_seconds - 0.01} step="0.01" value={Number(selectedProjectLayer.start_seconds ?? 0)} onChange={(event) => updateSelectedTiming("start_seconds", Number(event.target.value))} /></label>
                 <label>End (s)<input type="number" min={Number(selectedProjectLayer.start_seconds ?? 0) + 0.01} max={duration} step="0.01" value={Number(selectedProjectLayer.end_seconds ?? duration)} onChange={(event) => updateSelectedTiming("end_seconds", Number(event.target.value))} /></label>
               </div>
-              <div className="property-grid">{selectedProjectLayer.kind === "text" ? <label>Font size<input type="number" min="1" max="1000" value={Number(selectedProjectLayer.font_size ?? 72)} onChange={(event) => updateSelectedDimension("font_size", Number(event.target.value))} /></label> : <><label>Width<input type="number" min="1" value={Number(selectedProjectLayer.width ?? 320)} onChange={(event) => updateSelectedDimension("width", Number(event.target.value))} /></label><label>Height<input type="number" min="1" value={Number(selectedProjectLayer.height ?? 180)} onChange={(event) => updateSelectedDimension("height", Number(event.target.value))} /></label></>}{selectedProjectLayer.kind !== "image" && <label>Fill color<input aria-label="Layer fill color" type="color" value={`#${["r", "g", "b"].map((key) => Math.round(Math.min(1, Math.max(0, Number(selectedProjectLayer.fill?.[key] ?? 1))) * 255).toString(16).padStart(2, "0")).join("")}`} onChange={(event) => updateSelectedColor(event.target.value)} /></label>}</div>
+              <div className="property-grid">{selectedProjectLayer.kind === "text" ? <label>Font size<input type="number" min="1" max="1000" value={Number(selectedProjectLayer.font_size ?? 72)} onChange={(event) => updateSelectedDimension("font_size", Number(event.target.value))} /></label> : <><label>Width<input type="number" min="1" value={Number(selectedProjectLayer.width ?? 320)} onChange={(event) => updateSelectedDimension("width", Number(event.target.value))} /></label><label>Height<input type="number" min="1" value={Number(selectedProjectLayer.height ?? 180)} onChange={(event) => updateSelectedDimension("height", Number(event.target.value))} /></label></>}{selectedProjectLayer.kind !== "image" && selectedProjectLayer.kind !== "video" && <label>Fill color<input aria-label="Layer fill color" type="color" value={`#${["r", "g", "b"].map((key) => Math.round(Math.min(1, Math.max(0, Number(selectedProjectLayer.fill?.[key] ?? 1))) * 255).toString(16).padStart(2, "0")).join("")}`} onChange={(event) => updateSelectedColor(event.target.value)} /></label>}</div>
             </>}
             <div className="section-heading">KEYFRAMES <span className="muted">· {selectedKeyframes.length}</span></div>
             {selectedKeyframes.length ? <div className="keyframe-editor">
