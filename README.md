@@ -30,7 +30,7 @@ Read the full [Product Vision](docs/PRODUCT_VISION.md) and [Roadmap](docs/ROADMA
 - **Rust Core** — portable scene/project data, animation, validation, and typed operations.
 - **Renderer** — current CPU-first rendering and FFmpeg-backed media/export pipeline; future GPU backend planned.
 - **Desktop Studio** — Tauri 2 + React/TypeScript application.
-- **AI provider foundation** — provider-neutral Rust crate with model capability checks, task routing, estimated-cost calculation, budget enforcement, Tauri provider settings, and OS credential-vault integration. Gemini, Anthropic, and OpenAI-compatible request/response adapters now use bounded asynchronous HTTP transport with timeouts, redirect protection, and spend reservations. The initial AI Director can send project context and display advisory responses; structured project edits remain planned.
+- **AI provider foundation** — provider-neutral Rust crate with model capability checks, task routing, estimated-cost calculation, budget enforcement, Tauri provider settings, and OS credential-vault integration. Gemini, Anthropic, and OpenAI-compatible request/response adapters use bounded asynchronous HTTP transport with timeouts, redirect protection, and spend reservations. The first AI Director workflow requests structured edit plans, validates them against the project schema, previews the proposed changes, and applies them only after explicit user approval.
 - **Python MCP Server** — optional integration for Claude and other MCP-compatible agents.
 - **Python SDK / REST API** — planned developer interfaces.
 - **Media integrations** — FFmpeg for media I/O and optional Blender workflows, respecting their respective licenses.
@@ -65,7 +65,7 @@ Important limitations:
 - Audio is mixed into MP4 export but is not played in the preview.
 - Video preview/export uses local FFmpeg; some workflows ask the user to select its executable.
 - Rendering text requires a font file.
-- The initial provider manager is implemented: provider/model settings, secure credential save/delete commands, capability-based routing, cost estimates, and provider-specific HTTP execution. The AI Director currently sends the prompt with composition and selected-layer context and displays an advisory response. It does not yet modify the project. In-flight cancellation, mock-server connection tests, structured edit plans, and editable AI-generated project commands remain planned.
+- The initial provider manager is implemented: provider/model settings, secure credential save/delete commands, capability-based routing, cost estimates, and provider-specific HTTP execution. The AI Director currently supports a bounded first set of editable operations: add text/shape layers, update text, set visual transforms, and add transform keyframes. Proposed changes are validated and previewed before explicit Apply; applied changes enter Undo history. In-flight AI cancellation, mock-server connection tests, a unified command layer shared with manual editing, and broader effects/compositing/timeline operations remain planned.
 - 3D, GPU acceleration, advanced tracking, and a full production VFX pipeline remain planned.
 - CI and manual Windows end-to-end testing must be checked before calling the desktop app release-ready.
 
