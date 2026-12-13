@@ -9,6 +9,7 @@ description = "CPU 2D preview and frame renderer for Motion Engine"
 motion-core = { path = "../motion-core" }
 fontdue = "0.9"
 png = "0.17"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "gif", "tiff"] }
 tempfile = "3"
 serde_json.workspace = true
 thiserror.workspace = true
