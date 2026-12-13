@@ -20,10 +20,15 @@ mcp = FastMCP(
     instructions=(
         "You control a local, model-independent 2D motion design engine. "
         "Create and edit project JSON with the project tools, validate it, "
-        "then render it. Use unique layer IDs and workspace-relative paths. "
-        "Implemented features include text and shape layers, 2D transforms, "
-        "keyframes, Bezier paths, gradients, blend modes, Gaussian blur, and per-layer glow. "
-        "Do not claim 3D, audio, track mattes, or a full professional VFX pipeline are implemented."
+        "preview frames, then render MP4 when the local renderer and FFmpeg are available. "
+        "Use unique layer IDs and workspace-relative paths. "
+        "Implemented features include text and rectangle/ellipse shape layers, 2D transforms, "
+        "keyframes, cubic Bezier motion paths, linear gradients on shapes, blend modes, "
+        "feathered alpha masks, Gaussian blur, outer glow, drop shadows, and track mattes. "
+        "The renderer is an early CPU-based 2D prototype. Do not claim 3D, audio, motion blur, "
+        "GPU rendering, nested matte graphs, or a full professional VFX pipeline are implemented. "
+        "Rendering requires a valid font file inside the configured workspace; MP4 export also "
+        "requires FFmpeg to be available on PATH or configured with MOTION_FFMPEG_BIN."
     ),
 )
 
