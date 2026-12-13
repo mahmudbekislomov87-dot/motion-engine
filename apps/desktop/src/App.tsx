@@ -4,7 +4,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 
 type Panel = "media" | "effects" | "text";
 type EngineStatus = { name: string; renderer: string; available: boolean; projectSchema: string };
-type Layer = { id: number; name: string; kind: "Text" | "Shape" | "Image"; color: string };
+type Layer = { id: number; name: string; kind: "Text" | "Shape" | "Image" | "Video"; color: string };
 type TransformKey = "x" | "y" | "scale_x" | "scale_y" | "rotation_degrees" | "opacity";
 type ProjectLayer = Record<string, any> & { kind: "text" | "shape" | "image" | "video"; transform: Record<string, number> };
 type MediaAsset = { id: string; name: string; relative_path: string; kind: "image" | "video" | "audio" | "font"; size_bytes: number; pixel_width?: number; pixel_height?: number };
@@ -103,9 +103,9 @@ function App() {
       setProjectJson(loaded);
       const loadedLayers: Layer[] = parsed.composition.layers.map((layer, index) => ({
         id: index + 1,
-        name: layer.kind === "text" ? String(layer.text || "Text layer") : layer.kind === "image" ? String(layer.source || "Image layer") : "Shape layer",
+        name: layer.kind === "text" ? String(layer.text || "Text layer") : layer.kind === "image" ? String(layer.source || "Image layer") : layer.kind === "video" ? String(layer.source || "Video layer") : "Shape layer",
         kind: layer.kind === "text" ? "Text" : layer.kind === "image" ? "Image" : layer.kind === "video" ? "Video" : "Shape",
-        color: layer.kind === "text" ? "#8b7cff" : layer.kind === "image" ? "#d4a85c" : "#4b9d8d",
+        color: layer.kind === "text" ? "#8b7cff" : layer.kind === "image" ? "#d4a85c" : layer.kind === "video" ? "#bd7c56" : "#4b9d8d",
       }));
       setLayers(loadedLayers);
       setSelectedLayer(loadedLayers[0]?.id ?? 0);
