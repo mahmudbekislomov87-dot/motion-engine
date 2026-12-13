@@ -90,7 +90,6 @@ fn start_render_queue_worker(shared: Arc<Mutex<RenderJobManager>>) {
         };
         let request = &entry.request;
         let job_id = entry.snapshot.id.clone();
-        let total = entry.snapshot.total;
         let quality = match quality_from_name(&request.quality) {
             Ok(value) => value,
             Err(error) => {
@@ -100,6 +99,7 @@ fn start_render_queue_worker(shared: Arc<Mutex<RenderJobManager>>) {
                         job.snapshot.message = error;
                         persist_render_job(&job.snapshot);
                     }
+                    state.cancellations.remove(&job_id);
                     persist_render_queue(&state);
                 }
                 continue;
