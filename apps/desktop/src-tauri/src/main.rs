@@ -9,7 +9,8 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
+use motion_ai::{AiProviderStore, ProviderConfig};
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 struct RenderJobSnapshot {
@@ -793,6 +794,106 @@ fn render_preview_frame(
     Ok(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png_bytes)))
 }
 
+
+fn ai_provider_store_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let directory = app.path().app_config_dir()
+        .map_err(|error| format!("Could not locate the application config directory: {error}"))?;
+    fs::create_dir_all(&directory)
+        .map_err(|error| format!("Could not create application config directory: {error}"))?;
+    Ok(directory.join("ai-providers.v1.json"))
+}
+
+fn read_ai_provider_store(app: &AppHandle) -> Result<AiProviderStore, String> {
+    let path = ai_provider_store_path(app)?;
+    if !path.exists() { return Ok(AiProviderStore::default()); }
+    let bytes = fs::read(&path).map_err(|error| format!("Could not read AI provider settings: {error}"))?;
+    let store: AiProviderStore = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("AI provider settings are invalid: {error}"))?;
+    store.validate().map_err(|error| error.to_string())?;
+    Ok(store)
+}
+
+fn write_ai_provider_store(app: &AppHandle, store: &AiProviderStore) -> Result<(), String> {
+    store.validate().map_err(|error| error.to_string())?;
+    let path = ai_provider_store_path(app)?;
+    let bytes = serde_json::to_vec_pretty(store)
+        .map_err(|error| format!("Could not serialize AI provider settings: {error}"))?;
+    let temporary = path.with_extension("json.tmp");
+    fs::write(&temporary, bytes)
+        .map_err(|error| format!("Could not write AI provider settings: {error}"))?;
+    if path.exists() {
+        let backup = path.with_extension("json.bak");
+        let _ = fs::remove_file(&backup);
+        fs::rename(&path, &backup)
+            .map_err(|error| format!("Could not stage existing AI provider settings: {error}"))?;
+        if let Err(error) = fs::rename(&temporary, &path) {
+            let _ = fs::rename(&backup, &path);
+            let _ = fs::remove_file(&temporary);
+            return Err(format!("Could not save AI provider settings: {error}"));
+        }
+        let _ = fs::remove_file(backup);
+    } else {
+        fs::rename(&temporary, &path)
+            .map_err(|error| format!("Could not finalize AI provider settings: {error}"))?;
+    }
+    Ok(())
+}
+
+fn ai_credential_entry(provider_id: &str) -> Result<keyring::Entry, String> {
+    if provider_id.is_empty() || provider_id.len() > 64
+        || !provider_id.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+    {
+        return Err("Provider ID may contain only letters, numbers, '-' and '_'.".into());
+    }
+    keyring::Entry::new("com.motionengine.studio.ai", provider_id)
+        .map_err(|error| format!("Could not access the operating-system credential store: {error}"))
+}
+
+#[tauri::command]
+fn list_ai_providers(app: AppHandle) -> Result<Vec<ProviderConfig>, String> {
+    Ok(read_ai_provider_store(&app)?.providers)
+}
+
+#[tauri::command]
+fn save_ai_provider(
+    app: AppHandle,
+    mut provider: ProviderConfig,
+    api_key: Option<String>,
+) -> Result<Vec<ProviderConfig>, String> {
+    provider.validate().map_err(|error| error.to_string())?;
+    let entry = ai_credential_entry(&provider.id)?;
+    if let Some(secret) = api_key {
+        let secret = secret.trim();
+        if secret.is_empty() || secret.len() > 8192 || secret.chars().any(char::is_control) {
+            return Err("API key must be non-empty, at most 8192 characters, and contain no control characters.".into());
+        }
+        entry.set_password(secret)
+            .map_err(|error| format!("Could not save API key in the operating-system credential store: {error}"))?;
+        provider.credential_configured = true;
+    } else {
+        provider.credential_configured = entry.get_password().is_ok();
+    }
+
+    let mut store = read_ai_provider_store(&app)?;
+    store.upsert(provider).map_err(|error| error.to_string())?;
+    write_ai_provider_store(&app, &store)?;
+    Ok(store.providers)
+}
+
+#[tauri::command]
+fn remove_ai_provider(app: AppHandle, provider_id: String) -> Result<Vec<ProviderConfig>, String> {
+    let mut store = read_ai_provider_store(&app)?;
+    store.remove(&provider_id);
+    write_ai_provider_store(&app, &store)?;
+    if let Ok(entry) = ai_credential_entry(&provider_id) {
+        match entry.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => {},
+            Err(error) => return Err(format!("Provider was removed, but its saved credential could not be deleted: {error}")),
+        }
+    }
+    Ok(store.providers)
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(Mutex::new(VideoFrameCache::default()))
@@ -817,7 +918,10 @@ fn main() {
             requeue_render_job,
             remove_render_job,
             restore_render_queue,
-            inspect_render_recovery
+            inspect_render_recovery,
+            list_ai_providers,
+            save_ai_provider,
+            remove_ai_provider
         ])
         .run(tauri::generate_context!())
         .expect("error while running Motion Engine Studio");
