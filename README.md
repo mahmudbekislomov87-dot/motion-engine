@@ -17,7 +17,7 @@ Provide professional motion-design capabilities: scene composition, 2D and 3D gr
 - **REST API** — optional interface for external applications and agents.
 - **Media integrations** — FFmpeg for media I/O and Blender for selected 3D workflows, respecting their respective licenses.
 
-The engine is independent of any AI provider. Claude, GPT, Gemini, and other systems can use it through compatible adapters. The current MCP server exposes a local `render_project` tool for existing JSON projects.
+The engine is independent of any AI provider. Claude, GPT, Gemini, and other systems can use it through compatible adapters. The MCP server exposes local project creation, text/shape editing, transform and keyframe editing, validation, PNG preview, and MP4 rendering tools.
 
 ## Current implementation
 
@@ -28,7 +28,7 @@ The engine is independent of any AI provider. Claude, GPT, Gemini, and other sys
 - Timeline validation and transform evaluation
 - Rust unit tests for interpolation, validation, and JSON serialization
 
-Basic CPU frame rendering and local FFmpeg MP4 export are implemented. End-to-end MCP scene editing/rendering is not connected yet.
+Basic CPU frame rendering and local FFmpeg MP4 export are implemented. The MCP scene-editing bridge and single-frame preview workflow are now implemented in the prototype; end-to-end builds and CI verification are tracked separately.
 
 ## MVP target
 
