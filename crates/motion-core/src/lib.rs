@@ -1,6 +1,3 @@
-pub mod commands;
-pub use commands::{ProjectCommand, TransformProperty, VisualEffect};
-
 //! Motion Engine's provider-independent 2D scene and animation foundation.
 //!
 //! The core stores portable project data and evaluates keyframes. Rendering is
@@ -10,6 +7,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::Path;
 use thiserror::Error;
+
+pub mod commands;
+pub use commands::{ProjectCommand, TransformProperty, VisualEffect};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Project {
