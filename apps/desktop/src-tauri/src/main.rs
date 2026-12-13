@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use motion_core::Project;
+use motion_core::{Layer, Project};
 use motion_renderer::{export_mp4_with_assets, render_frame_with_assets, render_png, RenderOptions};
 use base64::Engine as _;
 use std::fs;
@@ -99,11 +99,16 @@ fn list_project_media(project_path: String) -> Result<Vec<MediaAsset>, String> {
 }
 
 #[tauri::command]
-fn delete_project_media(asset_id: String, project_path: String) -> Result<Vec<MediaAsset>, String> {
+fn delete_project_media(asset_id: String, project_path: String, project_json: String) -> Result<Vec<MediaAsset>, String> {
     let folder = media_folder(&project_path)?;
     let mut assets = read_media_manifest(&folder)?;
     let index = assets.iter().position(|asset| asset.id == asset_id)
         .ok_or_else(|| "Media asset was not found in this project.".to_string())?;
+    let asset = &assets[index];
+    let project = parse_valid_project(&project_json)?;
+    if project.composition.layers.iter().any(|layer| matches!(layer, Layer::Image(image) if image.source == asset.relative_path)) {
+        return Err("This image is used by a timeline layer. Remove that layer before deleting the media asset.".into());
+    }
     let asset = assets.remove(index);
     let file_name = PathBuf::from(&asset.relative_path).file_name()
         .ok_or_else(|| "Media asset path is invalid.".to_string())?;
