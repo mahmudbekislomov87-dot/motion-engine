@@ -297,6 +297,16 @@ class ProjectValidationTests(unittest.TestCase):
             _validate_project(project)
 
 
+    def test_track_matte_example_is_valid(self):
+        repository_root = Path(__file__).resolve().parents[2]
+        example_path = repository_root / "examples" / "track-matte.json"
+        project = json.loads(example_path.read_text(encoding="utf-8"))
+        _validate_project(project)
+        self.assertEqual(
+            project["composition"]["layers"][1]["track_matte"]["source_layer_id"],
+            "matte-ellipse",
+        )
+
     def test_first_render_example_is_valid(self):
         repository_root = Path(__file__).resolve().parents[2]
         example_path = repository_root / "examples" / "first-render.json"
