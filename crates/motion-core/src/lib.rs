@@ -582,6 +582,17 @@ mod tests {
     }
 
     #[test]
+    fn loads_and_validates_gradient_example_project() {
+        let json = include_str!("../../../examples/first-render.json");
+        let project: Project = serde_json::from_str(json).unwrap();
+        assert_eq!(project.validate(), Ok(()));
+        assert!(matches!(
+            &project.composition.layers[0],
+            Layer::Shape(shape) if shape.gradient.is_some()
+        ));
+    }
+
+    #[test]
     fn serializes_project_as_json() {
         let project = sample_project();
         let json = serde_json::to_string_pretty(&project).unwrap();
