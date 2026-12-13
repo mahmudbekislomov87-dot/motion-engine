@@ -25,7 +25,8 @@ Custom endpoints must use HTTPS, except loopback HTTP endpoints for local develo
 - Required model capabilities must match the task.
 - A provider without a saved credential is not routable.
 - Paid requests require explicit user approval for that provider.
-- The estimated request cost is computed from configured per-million-token prices using integer micro-USD arithmetic.\n- Routing is blocked until the user explicitly verifies pricing for the exact model; unknown pricing is never treated as free.
+- The estimated request cost is computed from configured per-million-token prices using integer micro-USD arithmetic.
+- Routing is blocked until the user explicitly verifies pricing for the exact model; unknown pricing is never treated as free.
 - The request is blocked if the estimate would exceed the configured monthly budget.
 - Fallback candidates are returned only when the provider's fallback switch is enabled.
 - The router does not itself perform fallback requests. The future request executor must re-check permissions and budget immediately before each network request.
