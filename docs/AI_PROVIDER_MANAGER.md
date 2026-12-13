@@ -33,7 +33,7 @@ Custom endpoints must use HTTPS, except loopback HTTP endpoints for local develo
 
 Provider prices and reported usage are user-configurable/response-derived data, not live billing guarantees. Actual billing remains controlled by the provider.
 
-## Next implementation steps
+## Provider protocol layer\n\nThe Rust crate now builds provider-specific request descriptions for Gemini, Anthropic Messages, and OpenAI-compatible chat-completions endpoints. Authentication is represented as request headers, not URL query parameters. Response parsing normalizes generated text and available input/output token counts. These builders do not send network traffic; the asynchronous HTTP transport, timeouts, cancellation, response-size limits, and live connection tests remain to be implemented.\n\nUnknown model pricing blocks routing until the user marks pricing as verified. Paid models also require explicit per-provider approval, and the default monthly budget in the desktop form is zero.\n\n## Next implementation steps
 
 1. Add OS credential storage and provider settings commands to the Tauri application.
 2. Build the provider settings UI with masked key entry, model selection, enable/disable, fallback, and spending controls.
