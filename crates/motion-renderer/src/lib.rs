@@ -46,6 +46,8 @@ pub enum RenderError {
     InvalidFrameRate,
     #[error("frame dimensions exceed the renderer safety limit")]
     FrameTooLarge,
+    #[error("image asset could not be loaded: {0}")]
+    Image(String),
 }
 
 /// Render one composition frame to RGBA8 pixels. The returned buffer is
@@ -56,13 +58,23 @@ pub fn render_frame(
     font_path: &Path,
     options: RenderOptions,
 ) -> Result<Vec<u8>, RenderError> {
+    render_frame_with_assets(project, time_seconds, font_path, None, options)
+}
+
+/// Render a frame while resolving image-layer paths relative to the project folder.
+pub fn render_frame_with_assets(
+    project: &Project,
+    time_seconds: f64,
+    font_path: &Path,
+    asset_root: Option<&Path>,
+    options: RenderOptions,
+) -> Result<Vec<u8>, RenderError> {
     project.validate()?;
     if !time_seconds.is_finite() {
         return Err(RenderError::InvalidFrameRate);
     }
-
     let font = load_font(font_path)?;
-    render_frame_with_font(project, time_seconds, &font, options)
+    render_frame_with_font(project, time_seconds, &font, asset_root, options)
 }
 
 fn load_font(font_path: &Path) -> Result<Font, RenderError> {
@@ -75,6 +87,7 @@ fn render_frame_with_font(
     project: &Project,
     time_seconds: f64,
     font: &Font,
+    asset_root: Option<&Path>,
     options: RenderOptions,
 ) -> Result<Vec<u8>, RenderError> {
     let width = project.composition.width as usize;
@@ -94,6 +107,7 @@ fn render_frame_with_font(
         match layer {
             Layer::Text(text) => text.track_matte.as_ref().map(|matte| matte.source_layer_id.as_str()),
             Layer::Shape(shape) => shape.track_matte.as_ref().map(|matte| matte.source_layer_id.as_str()),
+            Layer::Image(_) => None,
         }
     }).collect();
 
@@ -103,7 +117,7 @@ fn render_frame_with_font(
     for source_id in &matte_source_ids {
         if let Some(source_layer) = project.composition.layers.iter().find(|layer| layer_id(layer) == *source_id) {
             let source_pixels = if layer_is_active(source_layer, time_seconds) {
-                render_layer_pixels(source_layer, time_seconds, font, width, height, byte_count)
+                render_layer_pixels(source_layer, time_seconds, font, asset_root, width, height, byte_count)?
             } else {
                 vec![0_u8; byte_count]
             };
@@ -116,8 +130,8 @@ fn render_frame_with_font(
             continue;
         }
         let mut layer_pixels = render_layer_pixels(
-            layer, time_seconds, font, width, height, byte_count,
-        );
+            layer, time_seconds, font, asset_root, width, height, byte_count,
+        )?;
         let matte = layer_track_matte(layer);
         if let Some(matte) = matte {
             if let Some(matte_pixels) = matte_cache.get(&matte.source_layer_id) {
@@ -140,6 +154,7 @@ fn layer_id(layer: &Layer) -> &str {
     match layer {
         Layer::Text(text) => &text.id,
         Layer::Shape(shape) => &shape.id,
+        Layer::Image(image) => &image.id,
     }
 }
 
@@ -147,6 +162,7 @@ fn layer_is_active(layer: &Layer, time_seconds: f64) -> bool {
     match layer {
         Layer::Text(text) => time_seconds >= text.start_seconds && time_seconds < text.end_seconds,
         Layer::Shape(shape) => time_seconds >= shape.start_seconds && time_seconds < shape.end_seconds,
+        Layer::Image(image) => time_seconds >= image.start_seconds && time_seconds < image.end_seconds,
     }
 }
 
@@ -154,6 +170,7 @@ fn layer_track_matte(layer: &Layer) -> Option<&TrackMatte> {
     match layer {
         Layer::Text(text) => text.track_matte.as_ref(),
         Layer::Shape(shape) => shape.track_matte.as_ref(),
+        Layer::Image(_) => None,
     }
 }
 
@@ -161,6 +178,7 @@ fn layer_effects(layer: &Layer) -> (f64, f64, Option<DropShadow>, BlendMode) {
     match layer {
         Layer::Text(text) => (text.blur_radius, text.glow_radius, text.drop_shadow, text.blend_mode),
         Layer::Shape(shape) => (shape.blur_radius, shape.glow_radius, shape.drop_shadow, shape.blend_mode),
+        Layer::Image(image) => (0.0, 0.0, None, image.blend_mode),
     }
 }
 
@@ -168,10 +186,11 @@ fn render_layer_pixels(
     layer: &Layer,
     time_seconds: f64,
     font: &Font,
+    asset_root: Option<&Path>,
     width: usize,
     height: usize,
     byte_count: usize,
-) -> Vec<u8> {
+) -> Result<Vec<u8>, RenderError> {
     let mut pixels = vec![0_u8; byte_count];
     match layer {
         Layer::Text(text) => {
@@ -193,8 +212,79 @@ fn render_layer_pixels(
                 BlendMode::Normal, transform,
             );
         }
+        Layer::Image(image) => {
+            let root = asset_root.ok_or_else(|| RenderError::Image(
+                "project folder is required to resolve image layer assets".into(),
+            ))?;
+            let image_path = root.join(&image.source);
+            let decoded = image::open(&image_path)
+                .map_err(|error| RenderError::Image(format!("{} ({error})", image_path.display())))?
+                .to_rgba8();
+            let (source_width, source_height) = decoded.dimensions();
+            let source_pixels = (source_width as usize).checked_mul(source_height as usize)
+                .ok_or(RenderError::FrameTooLarge)?;
+            if source_width == 0 || source_height == 0 || source_pixels > 40_000_000 {
+                return Err(RenderError::FrameTooLarge);
+            }
+            let transform = image.animation.evaluate(time_seconds, image.transform);
+            draw_image(
+                &mut pixels, width, height, decoded.as_raw(),
+                source_width as usize, source_height as usize,
+                image.width, image.height, transform, image.blend_mode,
+            );
+        }
     }
-    pixels
+    Ok(pixels)
+}
+
+fn draw_image(
+    target: &mut [u8],
+    canvas_width: usize,
+    canvas_height: usize,
+    source: &[u8],
+    source_width: usize,
+    source_height: usize,
+    layer_width: f64,
+    layer_height: f64,
+    transform: Transform,
+    blend_mode: BlendMode,
+) {
+    if transform.opacity <= 0.0 || transform.scale_x == 0.0 || transform.scale_y == 0.0 {
+        return;
+    }
+    let bounds = transformed_bounds(
+        transform,
+        layer_width * transform.scale_x.abs() / 2.0,
+        layer_height * transform.scale_y.abs() / 2.0,
+    );
+    let min_x = bounds.0.floor().max(0.0) as usize;
+    let min_y = bounds.1.floor().max(0.0) as usize;
+    let max_x = bounds.2.ceil().min(canvas_width as f64) as usize;
+    let max_y = bounds.3.ceil().min(canvas_height as f64) as usize;
+    let (sin, cos) = transform.rotation_degrees.to_radians().sin_cos();
+    for y in min_y..max_y {
+        for x in min_x..max_x {
+            let dx = x as f64 + 0.5 - transform.x;
+            let dy = y as f64 + 0.5 - transform.y;
+            let local_x = (dx * cos + dy * sin) / transform.scale_x;
+            let local_y = (-dx * sin + dy * cos) / transform.scale_y;
+            if local_x.abs() > layer_width / 2.0 || local_y.abs() > layer_height / 2.0 {
+                continue;
+            }
+            let u = ((local_x / layer_width + 0.5) * source_width as f64)
+                .floor().clamp(0.0, (source_width - 1) as f64) as usize;
+            let v = ((local_y / layer_height + 0.5) * source_height as f64)
+                .floor().clamp(0.0, (source_height - 1) as f64) as usize;
+            let index = (v * source_width + u) * 4;
+            let color = Color {
+                r: source[index] as f64 / 255.0,
+                g: source[index + 1] as f64 / 255.0,
+                b: source[index + 2] as f64 / 255.0,
+                a: source[index + 3] as f64 / 255.0,
+            };
+            blend_pixel(target, canvas_width, x, y, color, transform.opacity, blend_mode);
+        }
+    }
 }
 
 fn apply_track_matte(target: &mut [u8], matte: &[u8], mode: TrackMatteMode) {
