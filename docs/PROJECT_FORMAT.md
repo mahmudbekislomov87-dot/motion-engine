@@ -8,7 +8,7 @@ A project contains a schema version, a name, and a composition. The composition 
 
 ## Layers
 
-Supported layer kinds are `text`, `shape`, `image`, and `video`. Shapes currently include `rectangle` and `ellipse`. Text and shape layers carry fill data; image and video layers reference imported media by safe project-relative `source` paths and define display `width` and `height`. Both media layer types support active intervals, transforms, transform keyframes, and blend modes. Video layers additionally define `source_in_seconds` (default `0`) and `playback_rate` (default `1`, supported range `0.05`–`8.0`). Media paths cannot be absolute or escape the project directory. Video frames are decoded through a locally selected FFmpeg executable.
+Supported layer kinds are `text`, `shape`, `image`, `video`, and `audio`. Shapes currently include `rectangle` and `ellipse`. Text and shape layers carry fill data; image and video layers reference imported media by safe project-relative `source` paths and define display `width` and `height`. Both media layer types support active intervals, transforms, transform keyframes, and blend modes. Video layers additionally define `source_in_seconds` (default `0`) and `playback_rate` (default `1`, supported range `0.05`–`8.0`). Audio layers define `source_in_seconds` (default `0`), `volume` (default `1`, range `0`–`4`), `playback_rate` (default `1`, range `0.05`–`8`), `fade_in_seconds`, and `fade_out_seconds` (both default `0` and cannot exceed the clip duration). Media paths cannot be absolute or escape the project directory. Video frames and audio mixdown use a locally selected FFmpeg executable.
 
 ## Transform channels
 
@@ -74,6 +74,6 @@ The following example animates a title from the left toward the center while fad
 
 ## Validation
 
-Before rendering or editing, validate the project. The current core accepts schema version `0.2` only and rejects unsupported versions, duplicate or empty layer IDs, invalid composition dimensions or frame rate, invalid layer intervals, invalid colors or transforms, non-positive font/shape sizes, and invalid or unsorted keyframes. Layer IDs must be unique across text, shape, image, and video layers so that AI tools can address layers unambiguously. Image sources are resolved relative to the `.motionproj` file, and the renderer canonicalizes paths to prevent symlink/path escapes. Still-image decoding supports PNG, JPEG, WebP, BMP, GIF (first frame), and TIFF; decoded images are cached during MP4 export.
+Before rendering or editing, validate the project. The current core accepts schema version `0.2` only and rejects unsupported versions, duplicate or empty layer IDs, invalid composition dimensions or frame rate, invalid layer intervals, invalid colors or transforms, non-positive font/shape sizes, and invalid or unsorted keyframes. Layer IDs must be unique across text, shape, image, video, and audio layers so that AI tools can address layers unambiguously. Image sources are resolved relative to the `.motionproj` file, and the renderer canonicalizes paths to prevent symlink/path escapes. Still-image decoding supports PNG, JPEG, WebP, BMP, GIF (first frame), and TIFF; decoded images are cached during MP4 export.
 
 This is an early schema and may evolve. The `schema_version` field exists so future versions can be migrated explicitly.
