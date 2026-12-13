@@ -463,6 +463,20 @@ pub fn render_png_with_assets(
     write_png(&pixels, project.composition.width, project.composition.height, output_path)
 }
 
+/// Render a PNG preview with FFmpeg-backed video layers.
+pub fn render_png_with_media(
+    project: &Project,
+    time_seconds: f64,
+    font_path: &Path,
+    output_path: &Path,
+    asset_root: Option<&Path>,
+    ffmpeg_path: Option<&Path>,
+    options: RenderOptions,
+) -> Result<(), RenderError> {
+    let pixels = render_frame_with_media(project, time_seconds, font_path, asset_root, ffmpeg_path, options)?;
+    write_png(&pixels, project.composition.width, project.composition.height, output_path)
+}
+
 fn write_png(
     pixels: &[u8],
     width: u32,
