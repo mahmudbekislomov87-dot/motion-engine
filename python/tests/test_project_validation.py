@@ -208,6 +208,7 @@ class ProjectValidationTests(unittest.TestCase):
         _validate_project(project)
         self.assertTrue(project["composition"]["layers"][0].get("gradient"))
         self.assertTrue(project["composition"]["layers"][0].get("mask"))
+        self.assertEqual(project["composition"]["layers"][1].get("blur_radius"), 2.0)
 
 
     def test_rejects_unknown_schema_version(self):
