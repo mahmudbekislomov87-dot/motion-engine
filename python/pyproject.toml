@@ -1,0 +1,19 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "motion-engine-mcp"
+version = "0.1.0"
+description = "MCP interface for the open-source Motion Engine"
+readme = "../README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "mcp>=1.0.0",
+]
+
+[project.scripts]
+motion-engine-mcp = "motion_mcp.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["motion_mcp"]
