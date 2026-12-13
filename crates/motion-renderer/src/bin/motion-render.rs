@@ -1,5 +1,5 @@
 use motion_core::Project;
-use motion_renderer::{export_mp4_with_assets, render_png_with_assets, RenderOptions};
+use motion_renderer::{export_mp4_with_assets, render_png_with_media, RenderOptions};
 use std::env;
 use std::fs;
 use std::path::PathBuf;
@@ -84,12 +84,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if output_path.exists() && !overwrite {
             return Err(format!("output already exists: {}", output_path.display()).into());
         }
-        render_png_with_assets(
+        render_png_with_media(
             &project,
             time_seconds,
             &font_path,
             &output_path,
             Some(asset_root),
+            ffmpeg_path.as_deref(),
             RenderOptions::default(),
         )?;
         println!("Preview frame written to {}", output_path.display());
