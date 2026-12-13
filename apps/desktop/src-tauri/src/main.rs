@@ -944,7 +944,6 @@ fn ai_plan_layer_mut<'a>(project: &'a mut serde_json::Value, layer_id: &str) -> 
         .ok_or_else(|| format!("AI plan references unknown layer ID: {layer_id}"))
 }
 
-#[tauri::command]
 fn strip_ai_json_fence(raw: &str) -> &str {
     let trimmed = raw.trim();
     let Some(after_open) = trimmed.strip_prefix("```") else { return trimmed; };
@@ -954,6 +953,7 @@ fn strip_ai_json_fence(raw: &str) -> &str {
     after_language.strip_suffix("```").unwrap_or(after_language).trim()
 }
 
+#[tauri::command]
 fn preview_ai_edit_plan(project_json: String, plan_json: String) -> Result<AiEditPreview, String> {
     let mut project: serde_json::Value = serde_json::from_str(&project_json)
         .map_err(|error| format!("Current project JSON is invalid: {error}"))?;
