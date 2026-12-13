@@ -120,6 +120,27 @@ class ProjectValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "glow_radius"):
             _validate_project(project)
 
+    def test_accepts_valid_drop_shadow(self):
+        project = valid_project()
+        project["composition"]["layers"][0]["drop_shadow"] = {
+            "color": {"r": 0.0, "g": 0.0, "b": 0.0, "a": 0.65},
+            "offset_x": 8.0,
+            "offset_y": 12.0,
+            "blur_radius": 6.0,
+        }
+        _validate_project(project)
+
+    def test_rejects_invalid_drop_shadow_blur(self):
+        project = valid_project()
+        project["composition"]["layers"][0]["drop_shadow"] = {
+            "color": {"r": 0.0, "g": 0.0, "b": 0.0, "a": 0.65},
+            "offset_x": 8.0,
+            "offset_y": 12.0,
+            "blur_radius": 65.0,
+        }
+        with self.assertRaisesRegex(ValueError, "drop_shadow.blur_radius"):
+            _validate_project(project)
+
     def test_accepts_valid_alpha_mask(self):
         project = valid_project()
         project["composition"]["layers"][0]["mask"] = {
