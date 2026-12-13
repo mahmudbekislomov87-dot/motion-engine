@@ -126,7 +126,19 @@ fn start_render_queue_worker(shared: Arc<Mutex<RenderJobManager>>) {
                     &|| cancel.load(Ordering::Relaxed),
                 )
             }
-            Err(error) => Err(motion_renderer::RenderError::InvalidProject(error)),
+            Err(error) => {
+                if let Ok(mut state) = shared.lock() {
+                    if let Some(job) = state.jobs.iter_mut().find(|job| job.snapshot.id == job_id) {
+                        job.snapshot.status = "failed".into();
+                        job.snapshot.stage = "failed".into();
+                        job.snapshot.message = error;
+                        persist_render_job(&job.snapshot);
+                    }
+                    state.cancellations.remove(&job_id);
+                    persist_render_queue(&state);
+                }
+                continue;
+            }
         };
         if let Ok(mut state) = shared.lock() {
             if let Some(job) = state.jobs.iter_mut().find(|job| job.snapshot.id == job_id) {
