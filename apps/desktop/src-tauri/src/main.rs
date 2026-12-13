@@ -571,8 +571,14 @@ fn start_render_job(
         if state.jobs.iter().any(|job| job.request.output_path == output_path && ["queued", "running"].contains(&job.snapshot.status.as_str())) {
             return Err("A render for this output path is already queued or running.".into());
         }
-        if state.queue_file.is_none() {
-            state.queue_file = Some(PathBuf::from(format!("{project_path}.renderqueue.json")));
+        let expected_queue_file = PathBuf::from(format!("{project_path}.renderqueue.json"));
+        if state.queue_file.as_ref().is_some_and(|current| current != &expected_queue_file) {
+            if !state.jobs.is_empty() {
+                return Err("Remove the previous project's finished render history before using a different project's queue.".into());
+            }
+            state.queue_file = Some(expected_queue_file);
+        } else if state.queue_file.is_none() {
+            state.queue_file = Some(expected_queue_file);
         }
         state.jobs.push(RenderJobEntry { snapshot: snapshot.clone(), request });
         state.cancellations.insert(id.clone(), Arc::new(AtomicBool::new(false)));
@@ -672,8 +678,16 @@ fn restore_render_queue(project_path: String, manager: State<'_, Arc<Mutex<Rende
     let shared = manager.inner().clone();
     let (jobs, should_start) = {
         let mut state = shared.lock().map_err(|_| "Render queue is unavailable.".to_string())?;
+        let path = PathBuf::from(format!("{project_path}.renderqueue.json"));
+        if state.queue_file.as_ref().is_some_and(|current| current != &path) {
+            if state.jobs.iter().any(|job| ["queued", "running"].contains(&job.snapshot.status.as_str())) {
+                return Err("Finish or cancel the previous project's active render jobs before switching its queue.".into());
+            }
+            state.jobs.clear();
+            state.cancellations.clear();
+            state.queue_file = Some(path.clone());
+        }
         if state.jobs.is_empty() {
-            let path = PathBuf::from(format!("{project_path}.renderqueue.json"));
             state.queue_file = Some(path.clone());
             if path.is_file() {
                 let bytes = fs::read(&path).map_err(|error| format!("Could not read render queue: {error}"))?;
