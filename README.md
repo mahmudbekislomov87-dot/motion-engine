@@ -41,6 +41,28 @@ The engine is independent of any AI provider. Claude, GPT, Gemini, and other sys
 
 The renderer is an early CPU-based 2D prototype. It is not yet a full professional editor or an After Effects replacement. Audio, nested track matte dependencies, motion blur, GPU acceleration, radial gradients, advanced typography, 3D, and a full professional VFX pipeline are not implemented yet. The complete Claude-local-MCP workflow has not yet been manually verified.
 
+## Claude Desktop installation (Windows x64)
+
+A packaged local MCP app is being prepared so end users do not need to clone
+the repository or install Python/Rust. The Windows release workflow builds a
+self-contained MCP server bundle and includes the native renderer. Once a
+GitHub Release contains the package, the one-time installer can download it
+and add a `motion-engine` entry to Claude Desktop:
+
+```powershell
+irm https://raw.githubusercontent.com/mahmudbekislomov87-dot/motion-engine/main/packaging/windows/install.ps1 | iex
+```
+
+Restart Claude Desktop after installation. The installer preserves other MCP
+server entries. The engine and renderer run locally; there is no required
+Motion Engine cloud server.
+
+**Current packaging status:** the installer and release-build workflow are
+committed, but the distributable has not yet passed a Windows release build
+and end-to-end Claude Desktop test. The package is not ready to distribute
+until those checks pass. MP4 export currently requires FFmpeg on the user's
+PATH, and rendering requires a font file in the Motion Engine workspace.
+
 ## Development priorities
 
 1. Unify project validation so Rust remains the authoritative schema implementation.
@@ -55,6 +77,7 @@ The renderer is an early CPU-based 2D prototype. It is not yet a full profession
 crates/motion-core/      Rust scene and animation foundation
 crates/motion-renderer/  CPU frame renderer and MP4 export
 python/motion_mcp/       MCP integration
+packaging/windows/       Windows installer and setup documentation
 python/tests/            MCP validation and safety tests
 docs/                    Architecture, format, and roadmap
 ```
