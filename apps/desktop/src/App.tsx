@@ -450,6 +450,7 @@ function App() {
     if (selectedIndex < 0 || !selectedProjectLayer || selectedProjectLayer.kind === "audio") return;
     const next = JSON.parse(projectJson) as typeof initialProject;
     const layer = next.composition.layers[selectedIndex];
+    if (!layer.transform) return;
     const animation = (layer.animation ?? {}) as Record<string, { keyframes?: Array<{ time_seconds: number; value: number; easing: string }> }>;
     for (const field of ["x", "y", "scale_x", "scale_y", "rotation_degrees", "opacity"] as TransformKey[]) {
       const frames = animation[field]?.keyframes ?? [];
