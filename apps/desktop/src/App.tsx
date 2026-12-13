@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { open, save } from "@tauri-apps/plugin-dialog";
 
 type Panel = "media" | "effects" | "text";
 type EngineStatus = { name: string; renderer: string; available: boolean; projectSchema: string };
@@ -18,6 +19,43 @@ function App() {
   const [prompt, setPrompt] = useState("");
   const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null);
   const [bridgeError, setBridgeError] = useState(false);
+  const [projectJson, setProjectJson] = useState(JSON.stringify({ schema_version: "0.2", name: "Untitled Project", composition: { width: 1920, height: 1080, fps: 30, duration_seconds: 10, layers: [] } }));
+  const [projectPath, setProjectPath] = useState<string | null>(null);
+  const [projectMessage, setProjectMessage] = useState("");
+
+  const saveCurrentProject = async () => {
+    try {
+      const path = projectPath ?? await save({
+        title: "Save Motion Engine project",
+        defaultPath: "Untitled.motionproj",
+        filters: [{ name: "Motion Engine Project", extensions: ["motionproj"] }],
+      });
+      if (!path) return;
+      const savedPath = await invoke<string>("save_project", { projectJson, filePath: path });
+      setProjectPath(savedPath);
+      setProjectMessage("Project saved");
+    } catch (error) {
+      setProjectMessage(String(error));
+    }
+  };
+
+  const openProject = async () => {
+    try {
+      const selected = await open({
+        title: "Open Motion Engine project",
+        multiple: false,
+        filters: [{ name: "Motion Engine Project", extensions: ["motionproj"] }],
+      });
+      if (!selected || Array.isArray(selected)) return;
+      const loaded = await invoke<string>("load_project", { filePath: selected });
+      const parsed = JSON.parse(loaded) as { name?: string };
+      setProjectJson(loaded);
+      setProjectPath(selected);
+      setProjectMessage(`Opened ${parsed.name ?? "project"}`);
+    } catch (error) {
+      setProjectMessage(String(error));
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -45,8 +83,8 @@ function App() {
         <div className="brand"><span className="brand-mark">M</span><span>motion engine <b>STUDIO</b></span></div>
         <div className="project-name"><span className="status-dot" /> Untitled Project <span className="muted">• Draft</span></div>
         <div className="top-actions">
-          <button className="quiet-button" type="button">Save project</button>
-          <button className="export-button" type="button">Export video</button>
+          <button className="quiet-button" type="button" onClick={saveCurrentProject}>Save project</button>
+          <button className="export-button" type="button" onClick={openProject}>Open project</button>
           <button className="icon-button" type="button" aria-label="Settings">⚙</button>
         </div>
       </header>
@@ -96,7 +134,7 @@ function App() {
           {assistantOpen && <div className="assistant-panel"><div className="assistant-title"><span className="sparkle">✦</span><b>AI Assistant</b><span className="beta">PREVIEW</span></div><p>Describe the motion design or edit you want. Connect an API provider to enable AI actions.</p><div className="assistant-prompt"><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe your video or an edit..." /><button type="button" disabled={!prompt.trim()} title="AI provider connection is not implemented yet">↑</button></div><button type="button" className="provider-button">Configure AI providers <span>→</span></button></div>}
         </aside>
       </div>
-      <footer className="statusbar"><span>{engineStatus?.available ? `${engineStatus.name} connected · ${engineStatus.renderer} · Schema ${engineStatus.projectSchema}` : bridgeError ? "Desktop bridge unavailable · open the Tauri app to connect the engine" : "Connecting to Motion Engine Core…"}</span><span>Local-first · No cloud account required</span></footer>
+      <footer className="statusbar"><span>{projectMessage || (engineStatus?.available ? `${engineStatus.name} connected · ${engineStatus.renderer} · Schema ${engineStatus.projectSchema}` : bridgeError ? "Desktop bridge unavailable · open the Tauri app to connect the engine" : "Connecting to Motion Engine Core…")}</span><span>Local-first · No cloud account required</span></footer>
     </main>
   );
 }
