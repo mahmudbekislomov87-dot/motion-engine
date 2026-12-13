@@ -196,6 +196,7 @@ class ProjectValidationTests(unittest.TestCase):
         project = json.loads(example_path.read_text(encoding="utf-8"))
         _validate_project(project)
         self.assertTrue(project["composition"]["layers"][0].get("gradient"))
+        self.assertTrue(project["composition"]["layers"][0].get("mask"))
 
 
     def test_rejects_unknown_schema_version(self):
