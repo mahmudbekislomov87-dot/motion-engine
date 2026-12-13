@@ -1,28 +1,36 @@
 """MCP interface for the local Motion Engine prototype.
 
-Set MOTION_ENGINE_WORKSPACE to the directory in which the agent may read
-project/font files and write rendered outputs. The renderer executable must
-be built and available on PATH, or configured via MOTION_RENDER_BIN.
+All project paths are relative to MOTION_ENGINE_WORKSPACE. Project edits are
+validated and written atomically; the JSON project remains the source of truth.
 """
 
+import json
+import math
 import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
+from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
 mcp = FastMCP(
     "Motion Engine",
     instructions=(
-        "You control a local Motion Engine prototype. The current MCP workflow "
-        "can render an existing project JSON file to MP4. Project creation and "
-        "editing tools are not available yet. Use paths relative to the configured "
-        "workspace and never claim that unsupported effects or 3D features exist."
+        "You control a local, model-independent 2D motion design engine. "
+        "Create and edit project JSON with the project tools, validate it, "
+        "then render it. Use unique layer IDs and workspace-relative paths. "
+        "Only text, rectangle, ellipse, 2D transforms, opacity, and basic "
+        "keyframe easing are currently implemented. Do not claim 3D, VFX, "
+        "audio, masks, or advanced compositing are implemented."
     ),
 )
 
 RENDER_TIMEOUT_SECONDS = 30 * 60
+SCHEMA_VERSION = "0.2"
+CHANNELS = {"x", "y", "scale_x", "scale_y", "rotation_degrees", "opacity"}
+EASINGS = {"linear", "ease_in", "ease_out", "ease_in_out"}
 
 
 def _workspace() -> Path:
@@ -32,8 +40,13 @@ def _workspace() -> Path:
 
 
 def _workspace_path(relative_path: str, *, must_exist: bool) -> Path:
+    if not isinstance(relative_path, str) or not relative_path.strip():
+        raise ValueError("Path must be a non-empty workspace-relative string.")
+    supplied = Path(relative_path)
+    if supplied.is_absolute():
+        raise ValueError("Absolute paths are not allowed; use a workspace-relative path.")
     root = _workspace()
-    candidate = (root / relative_path).resolve()
+    candidate = (root / supplied).resolve()
     if not candidate.is_relative_to(root):
         raise ValueError("Path must stay inside MOTION_ENGINE_WORKSPACE.")
     if must_exist and not candidate.is_file():
@@ -53,7 +66,6 @@ def _renderer_executable() -> str:
         raise FileNotFoundError(
             "MOTION_RENDER_BIN is set but the renderer executable was not found."
         )
-
     located = shutil.which("motion-render")
     if not located:
         raise FileNotFoundError(
@@ -62,6 +74,156 @@ def _renderer_executable() -> str:
             "or set MOTION_RENDER_BIN to its full path."
         )
     return located
+
+
+def _finite_number(value: Any, field: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{field} must be a number.")
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"{field} must be finite.")
+    return number
+
+
+def _validate_project(project: Any) -> None:
+    if not isinstance(project, dict):
+        raise ValueError("Project root must be a JSON object.")
+    if project.get("schema_version") != SCHEMA_VERSION:
+        raise ValueError(f"schema_version must be '{SCHEMA_VERSION}'.")
+    if not isinstance(project.get("name"), str) or not project["name"].strip():
+        raise ValueError("Project name must be a non-empty string.")
+    comp = project.get("composition")
+    if not isinstance(comp, dict):
+        raise ValueError("composition must be an object.")
+    for key in ("width", "height"):
+        value = comp.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise ValueError(f"composition.{key} must be a positive integer.")
+    fps = _finite_number(comp.get("fps"), "composition.fps")
+    duration = _finite_number(comp.get("duration_seconds"), "composition.duration_seconds")
+    if fps <= 0 or duration <= 0:
+        raise ValueError("composition fps and duration_seconds must be greater than zero.")
+    layers = comp.get("layers")
+    if not isinstance(layers, list):
+        raise ValueError("composition.layers must be an array.")
+
+    ids: set[str] = set()
+    for index, layer in enumerate(layers):
+        prefix = f"layers[{index}]"
+        if not isinstance(layer, dict):
+            raise ValueError(f"{prefix} must be an object.")
+        kind = layer.get("kind")
+        if kind not in {"text", "shape"}:
+            raise ValueError(f"{prefix}.kind must be 'text' or 'shape'.")
+        layer_id = layer.get("id")
+        if not isinstance(layer_id, str) or not layer_id.strip():
+            raise ValueError(f"{prefix}.id must be a non-empty string.")
+        if layer_id in ids:
+            raise ValueError(f"Duplicate layer ID: {layer_id}")
+        ids.add(layer_id)
+
+        start = _finite_number(layer.get("start_seconds"), f"{prefix}.start_seconds")
+        end = _finite_number(layer.get("end_seconds"), f"{prefix}.end_seconds")
+        if start < 0 or end <= start or end > duration:
+            raise ValueError(f"{prefix} timing must be within the composition duration.")
+
+        fill = layer.get("fill")
+        if not isinstance(fill, dict):
+            raise ValueError(f"{prefix}.fill must be an RGBA object.")
+        for channel in ("r", "g", "b", "a"):
+            value = _finite_number(fill.get(channel), f"{prefix}.fill.{channel}")
+            if not 0 <= value <= 1:
+                raise ValueError(f"{prefix}.fill.{channel} must be between 0 and 1.")
+
+        transform = layer.get("transform")
+        if not isinstance(transform, dict):
+            raise ValueError(f"{prefix}.transform must be an object.")
+        for channel in CHANNELS:
+            value = _finite_number(transform.get(channel), f"{prefix}.transform.{channel}")
+            if channel == "opacity" and not 0 <= value <= 1:
+                raise ValueError(f"{prefix}.transform.opacity must be between 0 and 1.")
+
+        if kind == "text":
+            if not isinstance(layer.get("text"), str):
+                raise ValueError(f"{prefix}.text must be a string.")
+            if not isinstance(layer.get("font_family"), str):
+                raise ValueError(f"{prefix}.font_family must be a string.")
+            if _finite_number(layer.get("font_size"), f"{prefix}.font_size") <= 0:
+                raise ValueError(f"{prefix}.font_size must be greater than zero.")
+        else:
+            if layer.get("shape") not in {"rectangle", "ellipse"}:
+                raise ValueError(f"{prefix}.shape must be rectangle or ellipse.")
+            for dimension in ("width", "height"):
+                if _finite_number(layer.get(dimension), f"{prefix}.{dimension}") <= 0:
+                    raise ValueError(f"{prefix}.{dimension} must be greater than zero.")
+
+        animation = layer.get("animation", {})
+        if not isinstance(animation, dict):
+            raise ValueError(f"{prefix}.animation must be an object.")
+        for channel, track in animation.items():
+            if channel not in CHANNELS or not isinstance(track, dict):
+                raise ValueError(f"{prefix}.animation contains an unsupported channel.")
+            frames = track.get("keyframes", [])
+            if not isinstance(frames, list):
+                raise ValueError(f"{prefix}.animation.{channel}.keyframes must be an array.")
+            previous = -math.inf
+            for frame_index, frame in enumerate(frames):
+                if not isinstance(frame, dict):
+                    raise ValueError(f"{prefix} keyframe {frame_index} must be an object.")
+                time = _finite_number(frame.get("time_seconds"), "keyframe.time_seconds")
+                value = _finite_number(frame.get("value"), "keyframe.value")
+                if time < 0 or time > duration:
+                    raise ValueError("Keyframe time must be within the composition duration.")
+                if time <= previous:
+                    raise ValueError("Keyframe times must be strictly increasing.")
+                if frame.get("easing", "linear") not in EASINGS:
+                    raise ValueError("Unsupported keyframe easing.")
+                if channel == "opacity" and not 0 <= value <= 1:
+                    raise ValueError("Opacity keyframe values must be between 0 and 1.")
+                previous = time
+
+
+def _read_project(project_path: str) -> tuple[Path, dict[str, Any]]:
+    path = _workspace_path(project_path, must_exist=True)
+    if path.suffix.lower() != ".json":
+        raise ValueError("project_path must point to a .json file.")
+    try:
+        project = json.loads(path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Could not read project JSON: {exc}") from exc
+    _validate_project(project)
+    return path, project
+
+
+def _write_project(path: Path, project: dict[str, Any]) -> None:
+    _validate_project(project)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(project, ensure_ascii=False, indent=2) + "\n"
+    temp_name = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent,
+            prefix=f".{path.name}.", suffix=".tmp", delete=False
+        ) as handle:
+            temp_name = handle.name
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp_name, path)
+    finally:
+        if temp_name and os.path.exists(temp_name):
+            os.unlink(temp_name)
+
+
+def _default_transform(x: float, y: float) -> dict[str, float]:
+    return {
+        "x": x, "y": y, "scale_x": 1.0, "scale_y": 1.0,
+        "rotation_degrees": 0.0, "opacity": 1.0,
+    }
+
+
+def _default_fill(r: float, g: float, b: float, a: float) -> dict[str, float]:
+    return {"r": r, "g": g, "b": b, "a": a}
 
 
 @mcp.tool()
@@ -73,7 +235,7 @@ def engine_status() -> dict[str, str]:
         "status": "early_prototype",
         "core": "Rust 2D scene data model, validation, and keyframe evaluation",
         "renderer": "CPU PNG frame renderer and FFmpeg-backed MP4 export",
-        "mcp_integration": "local render_project tool available; scene editing bridge pending",
+        "mcp_integration": "project creation, layer editing, keyframe editing, validation, and MP4 rendering",
     }
 
 
@@ -82,17 +244,21 @@ def engine_capabilities() -> dict[str, list[str]]:
     """List implemented core concepts and capabilities not yet available."""
     return {
         "available": [
-            "text layers",
-            "rectangle and ellipse shape layers",
+            "create project JSON with composition settings",
+            "add text layers",
+            "add rectangle and ellipse layers",
+            "set and replace transform-channel keyframes",
+            "validate schema, timing, colors, transforms, and unique layer IDs",
+            "text and shape layers",
             "2D position, scale, rotation, and opacity",
             "linear and eased keyframe interpolation",
-            "project validation in the Rust core",
             "CPU frame rendering",
             "local MP4 export through FFmpeg",
-            "MCP render_project tool for existing project JSON files",
+            "MCP tools for project creation and editing",
         ],
         "not_yet_available": [
-            "MCP tools to create or edit scenes and keyframes",
+            "MCP single-frame PNG preview tool",
+            "remove and reorder layers",
             "interactive timeline preview",
             "3D scenes and cameras",
             "VFX, masks, and advanced compositing",
@@ -103,24 +269,179 @@ def engine_capabilities() -> dict[str, list[str]]:
 
 
 @mcp.tool()
+def create_project(
+    project_path: str,
+    name: str,
+    width: int = 1920,
+    height: int = 1080,
+    fps: float = 30.0,
+    duration_seconds: float = 5.0,
+    overwrite: bool = False,
+) -> dict[str, str]:
+    """Create a new empty project JSON file inside the workspace.
+
+    Existing files are never replaced unless overwrite=true is explicitly set.
+    """
+    path = _workspace_path(project_path, must_exist=False)
+    if path.suffix.lower() != ".json":
+        raise ValueError("project_path must use the .json extension.")
+    if path.exists() and not overwrite:
+        raise FileExistsError(f"Project already exists: {project_path}")
+    project = {
+        "schema_version": SCHEMA_VERSION,
+        "name": name,
+        "composition": {
+            "width": width, "height": height, "fps": fps,
+            "duration_seconds": duration_seconds, "layers": [],
+        },
+    }
+    _validate_project(project)
+    _write_project(path, project)
+    return {"status": "success", "project_path": str(path.relative_to(_workspace()))}
+
+
+@mcp.tool()
+def add_text_layer(
+    project_path: str,
+    layer_id: str,
+    text: str,
+    x: float,
+    y: float,
+    font_size: float = 72.0,
+    font_family: str = "Arial",
+    start_seconds: float = 0.0,
+    end_seconds: float | None = None,
+    r: float = 1.0,
+    g: float = 1.0,
+    b: float = 1.0,
+    a: float = 1.0,
+) -> dict[str, str]:
+    """Add a text layer. Position x/y is the text origin in composition pixels."""
+    path, project = _read_project(project_path)
+    duration = project["composition"]["duration_seconds"]
+    layer = {
+        "kind": "text", "id": layer_id, "text": text,
+        "font_family": font_family, "font_size": font_size,
+        "fill": _default_fill(r, g, b, a),
+        "start_seconds": start_seconds,
+        "end_seconds": duration if end_seconds is None else end_seconds,
+        "transform": _default_transform(x, y), "animation": {},
+    }
+    project["composition"]["layers"].append(layer)
+    _write_project(path, project)
+    return {"status": "success", "layer_id": layer_id}
+
+
+@mcp.tool()
+def add_shape_layer(
+    project_path: str,
+    layer_id: str,
+    shape: str,
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    start_seconds: float = 0.0,
+    end_seconds: float | None = None,
+    r: float = 1.0,
+    g: float = 1.0,
+    b: float = 1.0,
+    a: float = 1.0,
+) -> dict[str, str]:
+    """Add a rectangle or ellipse. x/y is its center in composition pixels."""
+    if shape not in {"rectangle", "ellipse"}:
+        raise ValueError("shape must be 'rectangle' or 'ellipse'.")
+    path, project = _read_project(project_path)
+    duration = project["composition"]["duration_seconds"]
+    layer = {
+        "kind": "shape", "id": layer_id, "shape": shape,
+        "width": width, "height": height,
+        "fill": _default_fill(r, g, b, a),
+        "start_seconds": start_seconds,
+        "end_seconds": duration if end_seconds is None else end_seconds,
+        "transform": _default_transform(x, y), "animation": {},
+    }
+    project["composition"]["layers"].append(layer)
+    _write_project(path, project)
+    return {"status": "success", "layer_id": layer_id}
+
+
+@mcp.tool()
+def set_keyframe(
+    project_path: str,
+    layer_id: str,
+    channel: str,
+    time_seconds: float,
+    value: float,
+    easing: str = "linear",
+) -> dict[str, str]:
+    """Insert or replace one transform keyframe for a layer and channel.
+
+    Channels: x, y, scale_x, scale_y, rotation_degrees, opacity.
+    A keyframe at the same time is replaced; other keyframes are preserved.
+    """
+    if channel not in CHANNELS:
+        raise ValueError(f"channel must be one of: {', '.join(sorted(CHANNELS))}")
+    if easing not in EASINGS:
+        raise ValueError(f"easing must be one of: {', '.join(sorted(EASINGS))}")
+    path, project = _read_project(project_path)
+    layer = next(
+        (item for item in project["composition"]["layers"] if item["id"] == layer_id),
+        None,
+    )
+    if layer is None:
+        raise ValueError(f"Layer not found: {layer_id}")
+    animation = layer.setdefault("animation", {})
+    track = animation.setdefault(channel, {"keyframes": []})
+    frames = track.setdefault("keyframes", [])
+    target_time = _finite_number(time_seconds, "time_seconds")
+    replacement = {
+        "time_seconds": target_time,
+        "value": value,
+        "easing": easing,
+    }
+    for index, frame in enumerate(frames):
+        if frame.get("time_seconds") == target_time:
+            frames[index] = replacement
+            break
+    else:
+        frames.append(replacement)
+    frames.sort(key=lambda frame: frame["time_seconds"])
+    _write_project(path, project)
+    return {
+        "status": "success", "layer_id": layer_id,
+        "channel": channel, "time_seconds": str(target_time),
+    }
+
+
+@mcp.tool()
+def validate_project(project_path: str) -> dict[str, Any]:
+    """Validate a project JSON file without changing it."""
+    path, project = _read_project(project_path)
+    return {
+        "status": "valid",
+        "project_path": str(path.relative_to(_workspace())),
+        "layer_count": len(project["composition"]["layers"]),
+        "schema_version": project["schema_version"],
+    }
+
+
+@mcp.tool()
 def render_project(
     project_path: str,
     output_path: str,
     font_path: str,
     overwrite: bool = False,
 ) -> dict[str, str]:
-    """Render a project JSON file to MP4 using the local Motion Engine.
+    """Render a validated project JSON file to MP4 using the local Motion Engine.
 
     All paths must be relative to MOTION_ENGINE_WORKSPACE. The project and font
     must already exist. Output is restricted to the same workspace. Existing
     outputs are not replaced unless overwrite=true is explicitly supplied.
     """
-    project = _workspace_path(project_path, must_exist=True)
+    project, _data = _read_project(project_path)
     font = _workspace_path(font_path, must_exist=True)
     output = _workspace_path(output_path, must_exist=False)
-
-    if project.suffix.lower() != ".json":
-        raise ValueError("project_path must point to a .json project file.")
     if output.suffix.lower() != ".mp4":
         raise ValueError("output_path must use the .mp4 extension.")
     if output in (project, font):
@@ -141,26 +462,20 @@ def render_project(
 
     try:
         result = subprocess.run(
-            command,
-            cwd=_workspace(),
-            capture_output=True,
-            text=True,
-            timeout=RENDER_TIMEOUT_SECONDS,
-            check=False,
+            command, cwd=_workspace(), capture_output=True,
+            text=True, timeout=RENDER_TIMEOUT_SECONDS, check=False,
         )
     except subprocess.TimeoutExpired:
         raise TimeoutError(
             f"Render exceeded the {RENDER_TIMEOUT_SECONDS // 60}-minute time limit."
         )
-
     if result.returncode != 0:
-        details = (result.stderr or result.stdout or "Renderer failed without details")
+        details = result.stderr or result.stdout or "Renderer failed without details"
         raise RuntimeError(details[-4000:])
-
     return {
         "status": "success",
         "output_path": str(output.relative_to(_workspace())),
-        "message": (result.stdout.strip() or "Render completed successfully."),
+        "message": result.stdout.strip() or "Render completed successfully.",
     }
 
 
