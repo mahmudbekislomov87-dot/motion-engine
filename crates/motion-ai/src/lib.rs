@@ -79,7 +79,9 @@ pub struct ProviderConfig {
 
 impl ProviderConfig {
     pub fn validate(&self) -> Result<(), AiConfigError> {
-        if self.id.trim().is_empty() || self.id.len() > 64 {
+        if self.id.trim().is_empty() || self.id.len() > 64
+            || !self.id.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+        {
             return Err(AiConfigError::InvalidProviderId);
         }
         if self.display_name.trim().is_empty() || self.display_name.len() > 100 {
@@ -109,19 +111,26 @@ impl ProviderConfig {
 }
 
 fn validate_endpoint(endpoint: &str) -> Result<(), AiConfigError> {
-    if endpoint.len() > 2048 || endpoint.chars().any(char::is_control) {
+    if endpoint.len() > 2048 || endpoint.chars().any(char::is_control) || endpoint.chars().any(char::is_whitespace) {
         return Err(AiConfigError::InvalidEndpoint);
     }
     let lower = endpoint.to_ascii_lowercase();
-    if !(lower.starts_with("https://")
-        || lower.starts_with("http://localhost")
-        || lower.starts_with("http://127.0.0.1")
-        || lower.starts_with("http://[::1]"))
-    {
-        return Err(AiConfigError::EndpointMustUseHttps);
-    }
-    if lower.contains('@') {
+    let authority = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+        .and_then(|rest| rest.split(|ch| ch == '/' || ch == '?' || ch == '#').next())
+        .filter(|host| !host.is_empty())
+        .ok_or(AiConfigError::InvalidEndpoint)?;
+    if authority.contains('@') {
         return Err(AiConfigError::EndpointContainsCredentials);
+    }
+    let is_https = lower.starts_with("https://");
+    let is_loopback_http = lower.starts_with("http://")
+        && (authority == "localhost" || authority.starts_with("localhost:")
+            || authority == "127.0.0.1" || authority.starts_with("127.0.0.1:")
+            || authority == "[::1]" || authority.starts_with("[::1]:"));
+    if !is_https && !is_loopback_http {
+        return Err(AiConfigError::EndpointMustUseHttps);
     }
     Ok(())
 }
@@ -373,7 +382,7 @@ mod tests {
     fn endpoint_must_be_https_except_loopback() {
         assert!(validate_endpoint("https://api.example.com/v1").is_ok());
         assert!(validate_endpoint("http://localhost:8080/v1").is_ok());
-        assert_eq!(validate_endpoint("http://example.com").unwrap_err(), AiConfigError::EndpointMustUseHttps);
+        assert_eq!(validate_endpoint("http://example.com").unwrap_err(), AiConfigError::EndpointMustUseHttps);\n        assert_eq!(validate_endpoint("http://localhost.evil.example").unwrap_err(), AiConfigError::EndpointMustUseHttps);\n        assert_eq!(validate_endpoint("https://").unwrap_err(), AiConfigError::InvalidEndpoint);
         assert_eq!(validate_endpoint("https://user:pass@example.com").unwrap_err(), AiConfigError::EndpointContainsCredentials);
     }
 
