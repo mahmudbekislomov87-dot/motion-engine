@@ -170,6 +170,45 @@ def _validate_project(project: Any) -> None:
                         if not 0 <= value <= 1:
                             raise ValueError(f"{prefix}.gradient.{stop_name}.{channel} must be between 0 and 1.")
 
+        motion_path = layer.get("motion_path")
+        if motion_path is not None:
+            if not isinstance(motion_path, dict):
+                raise ValueError(f"{prefix}.motion_path must be an object.")
+            segments = motion_path.get("segments")
+            if not isinstance(segments, list) or not segments:
+                raise ValueError(f"{prefix}.motion_path.segments must be a non-empty array.")
+            previous_end_time = None
+            previous_end_point = None
+            for segment_index, segment in enumerate(segments):
+                path_prefix = f"{prefix}.motion_path.segments[{segment_index}]"
+                if not isinstance(segment, dict):
+                    raise ValueError(f"{path_prefix} must be an object.")
+                segment_start = _finite_number(segment.get("start_seconds"), f"{path_prefix}.start_seconds")
+                segment_end = _finite_number(segment.get("end_seconds"), f"{path_prefix}.end_seconds")
+                if segment_start < 0 or segment_end <= segment_start or segment_end > duration:
+                    raise ValueError(f"{path_prefix} time range is invalid.")
+                if segment.get("easing", "linear") not in EASINGS:
+                    raise ValueError(f"{path_prefix}.easing is unsupported.")
+                points = {}
+                for point_name in ("start", "control1", "control2", "end"):
+                    point = segment.get(point_name)
+                    if not isinstance(point, dict):
+                        raise ValueError(f"{path_prefix}.{point_name} must be an object.")
+                    points[point_name] = {
+                        axis: _finite_number(point.get(axis), f"{path_prefix}.{point_name}.{axis}")
+                        for axis in ("x", "y")
+                    }
+                if previous_end_time is not None:
+                    if abs(previous_end_time - segment_start) > 1e-9:
+                        raise ValueError("Bezier motion path segments must be time-contiguous.")
+                    if (
+                        abs(previous_end_point["x"] - points["start"]["x"]) > 1e-6
+                        or abs(previous_end_point["y"] - points["start"]["y"]) > 1e-6
+                    ):
+                        raise ValueError("Bezier motion path segments must be position-contiguous.")
+                previous_end_time = segment_end
+                previous_end_point = points["end"]
+
         animation = layer.get("animation", {})
         if not isinstance(animation, dict):
             raise ValueError(f"{prefix}.animation must be an object.")
@@ -260,6 +299,7 @@ def engine_capabilities() -> dict[str, list[str]]:
             "create project JSON with composition settings",
             "add text layers",
             "add rectangle and ellipse layers",
+            "set and clear cubic Bezier motion paths",
             "apply and clear linear gradients on shape layers",
             "set and replace transform-channel keyframes",
             "update static layer transforms",
@@ -435,6 +475,50 @@ def clear_gradient(project_path: str, layer_id: str) -> dict[str, str]:
     layer.pop("gradient", None)
     _write_project(path, project)
     return {"status": "success", "layer_id": layer_id, "gradient": "cleared"}
+
+
+@mcp.tool()
+def set_bezier_motion_path(
+    project_path: str,
+    layer_id: str,
+    segments: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Set one or more continuous cubic Bezier segments on a text or shape layer.
+
+    Each segment has start_seconds, end_seconds, start, control1, control2,
+    end, and optional easing. Each point is an object with x and y pixel
+    coordinates. Adjacent segments must meet in both time and position.
+    The path controls layer position and takes precedence over x/y keyframes.
+    """
+    path, project = _read_project(project_path)
+    layer = next(
+        (item for item in project["composition"]["layers"] if item["id"] == layer_id),
+        None,
+    )
+    if layer is None:
+        raise ValueError(f"Layer not found: {layer_id}")
+    layer["motion_path"] = {"segments": segments}
+    _write_project(path, project)
+    return {
+        "status": "success",
+        "layer_id": layer_id,
+        "segment_count": len(segments),
+    }
+
+
+@mcp.tool()
+def clear_motion_path(project_path: str, layer_id: str) -> dict[str, str]:
+    """Remove a layer's Bezier motion path and restore its regular x/y animation."""
+    path, project = _read_project(project_path)
+    layer = next(
+        (item for item in project["composition"]["layers"] if item["id"] == layer_id),
+        None,
+    )
+    if layer is None:
+        raise ValueError(f"Layer not found: {layer_id}")
+    layer.pop("motion_path", None)
+    _write_project(path, project)
+    return {"status": "success", "layer_id": layer_id, "motion_path": "cleared"}
 
 
 @mcp.tool()
