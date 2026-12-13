@@ -44,7 +44,7 @@ The renderer is an early CPU-based 2D prototype. It is not yet a full profession
 
 ## Desktop Studio status
 
-The initial Tauri 2 + React/TypeScript application shell is now in `apps/desktop/`. It contains the first workspace layout: media panel, composition viewer area, timeline/layer list, inspector, and AI assistant panel. The current UI is a scaffold only: project open/save, renderer preview, property editing, media import, export, and provider connections are not wired up yet. A Windows CI workflow checks the frontend build and Tauri crate.
+The Tauri 2 + React/TypeScript application is in `apps/desktop/`. It contains the workspace layout, native `.motionproj` open/save dialogs, Rust-side project validation and load/save commands. Adding text and rectangle layers writes real schema-backed layer data into the in-memory project document, so those layers are included when the project is saved. The timeline and inspector are still early UI work: detailed property editing, renderer preview display, media import, video export controls, undo/redo, and AI provider connections are not yet complete. Windows CI checks the frontend build and Tauri crate.
 
 The intended local development entry point is:
 
