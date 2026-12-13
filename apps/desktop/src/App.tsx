@@ -239,6 +239,42 @@ function App() {
     setProjectMessage("Transform keyframes added");
   };
 
+  const updateKeyframeValue = (property: TransformKey, time: number, value: number) => {
+    if (selectedIndex < 0 || !Number.isFinite(value)) return;
+    const next = JSON.parse(projectJson) as typeof initialProject;
+    const layer = next.composition.layers[selectedIndex];
+    const animation = (layer.animation ?? {}) as Record<string, { keyframes?: Array<{ time_seconds: number; value: number; easing?: string }> }>;
+    const frames = animation[property]?.keyframes ?? [];
+    const frame = frames.find((item) => Math.abs(item.time_seconds - time) < 1e-6);
+    if (!frame) return;
+    frame.value = property === "opacity" ? Math.min(1, Math.max(0, value)) : value;
+    animation[property] = { keyframes: frames };
+    layer.animation = animation;
+    commitProject(JSON.stringify(next));
+    setProjectMessage("Keyframe value updated");
+  };
+
+  const updateKeyframeTime = (property: TransformKey, oldTime: number, newTime: number) => {
+    if (selectedIndex < 0 || !Number.isFinite(newTime)) return;
+    const boundedTime = Math.min(duration, Math.max(0, newTime));
+    const next = JSON.parse(projectJson) as typeof initialProject;
+    const layer = next.composition.layers[selectedIndex];
+    const animation = (layer.animation ?? {}) as Record<string, { keyframes?: Array<{ time_seconds: number; value: number; easing?: string }> }>;
+    const frames = animation[property]?.keyframes ?? [];
+    const frame = frames.find((item) => Math.abs(item.time_seconds - oldTime) < 1e-6);
+    if (!frame) return;
+    if (frames.some((item) => item !== frame && Math.abs(item.time_seconds - boundedTime) < 1e-6)) {
+      setProjectMessage("A keyframe already exists at that time");
+      return;
+    }
+    frame.time_seconds = boundedTime;
+    frames.sort((left, right) => left.time_seconds - right.time_seconds);
+    animation[property] = { keyframes: frames };
+    layer.animation = animation;
+    commitProject(JSON.stringify(next));
+    setProjectMessage("Keyframe timing updated");
+  };
+
   const updateKeyframeEasing = (property: TransformKey, time: number, easing: string) => {
     if (selectedIndex < 0 || !["linear", "ease_in", "ease_out", "ease_in_out"].includes(easing)) return;
     const next = JSON.parse(projectJson) as typeof initialProject;
@@ -394,7 +430,9 @@ function App() {
             <div className="section-heading">KEYFRAMES <span className="muted">· {selectedKeyframes.length}</span></div>
             {selectedKeyframes.length ? <div className="keyframe-editor">
               {selectedKeyframes.map((frame) => <div className="keyframe-edit-row" key={`${frame.property}-${frame.time}`}>
-                <button type="button" className="keyframe-time" onClick={() => setPreviewTime(frame.time)} title="Move playhead to this keyframe">{frame.property.replace("_", " ")} · {frame.time.toFixed(2)}s</button>
+                <span className="keyframe-time">{frame.property.replace("_", " ")}</span>
+                <label className="keyframe-field">Time<input aria-label={`Keyframe time for ${frame.property}`} type="number" min="0" max={duration} step="0.01" value={frame.time} onChange={(event) => updateKeyframeTime(frame.property, frame.time, Number(event.target.value))} /></label>
+                <label className="keyframe-field">Value<input aria-label={`Keyframe value for ${frame.property}`} type="number" step={frame.property === "scale_x" || frame.property === "scale_y" || frame.property === "opacity" ? "0.01" : "0.1"} min={frame.property === "opacity" ? 0 : undefined} max={frame.property === "opacity" ? 1 : undefined} value={frame.value} onChange={(event) => updateKeyframeValue(frame.property, frame.time, Number(event.target.value))} /></label>
                 <select aria-label={`Easing for ${frame.property} at ${frame.time.toFixed(2)} seconds`} value={frame.easing} onChange={(event) => updateKeyframeEasing(frame.property, frame.time, event.target.value)}>
                   <option value="linear">Linear</option><option value="ease_in">Ease in</option><option value="ease_out">Ease out</option><option value="ease_in_out">Ease in/out</option>
                 </select>
