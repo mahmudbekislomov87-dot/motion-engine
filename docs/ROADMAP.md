@@ -70,10 +70,11 @@
 - [x] Add audio clip layer model with source trims, speed, volume, fades, and safe asset paths
 - [x] Mix multiple audio clips into MP4 exports through FFmpeg
 - [x] Generate audio waveform peak data and display it in timeline clips
-- [ ] Add frame caching, frame-accurate scrubbing, and visual trim handles
+- [x] Add bounded decoded still-image and video-frame caching across preview requests
+- [ ] Add frame-accurate scrubbing and visual trim handles
 - [ ] Add waveform caching, real-time audio playback, and audio scrubbing
 - [x] Add sequential frame-by-frame preview playback and a bounded in-memory frame cache
-- [ ] Add real-time playback and render caching
+- [ ] Add persistent FFmpeg decoder sessions, frame prefetch, real-time playback and render caching
 - [ ] Add render queue progress, cancellation, and recovery
 - [ ] Add multi-provider AI manager with explicit approval and spending limits
 
