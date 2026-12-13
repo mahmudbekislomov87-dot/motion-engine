@@ -564,7 +564,7 @@ function App() {
             <div className="render-queue-detail"><span>{job.message}</span><span>{job.current}/{job.total} frames · {Math.round(job.progress * 100)}%</span></div>
           </div>)}
         </div>
-      </section>
+      </section>}
 
       <div className="workspace">
         <aside className="left-panel">
