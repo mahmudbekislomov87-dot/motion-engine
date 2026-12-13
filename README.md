@@ -10,7 +10,8 @@ Provide professional motion-design capabilities: scene composition, 2D and 3D gr
 
 ## Architecture
 
-- **Rust Core** — portable scene data, 2D layers, transform animation, validation, and future rendering foundations.
+- **Rust Core** — portable scene data, 2D layers, transform animation, validation.
+- **CPU 2D Renderer** — initial PNG frame rendering and FFmpeg-backed MP4 export for text, rectangles, and ellipses.
 - **Python MCP Server** — exposes engine capabilities to Claude and other MCP-compatible agents.
 - **Python SDK** — developer interface for automation and integrations.
 - **REST API** — optional interface for external applications and agents.
@@ -27,7 +28,7 @@ The engine is independent of any AI provider. Claude, GPT, Gemini, and other sys
 - Timeline validation and transform evaluation
 - Rust unit tests for interpolation, validation, and JSON serialization
 
-Rendering and end-to-end MCP scene editing are not implemented yet.
+Basic CPU frame rendering and local FFmpeg MP4 export are implemented. End-to-end MCP scene editing/rendering is not connected yet.
 
 ## MVP target
 
