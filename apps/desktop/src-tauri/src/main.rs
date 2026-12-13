@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Manager, State};
-use motion_ai::{estimate_cost, execute_provider_request, route_task, AiProviderStore, AiRouteRequest, AiTextTaskResult, ProviderConfig};
+use motion_ai::{estimate_cost, execute_provider_request, route_task, AiProviderStore, AiRouteRequest, ProviderConfig};
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 struct RenderJobSnapshot {
