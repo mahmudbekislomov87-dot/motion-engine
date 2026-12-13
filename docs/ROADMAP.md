@@ -86,7 +86,7 @@ Status marks indicate code currently present in the repository; they do not impl
 - [x] Validate AI edit plans (text/shape creation, timing, fill, blur/glow, transforms, keyframes, geometric alpha masks, track mattes, gradients, drop shadows, and blend modes) against project schema and render a proposed frame before applying
 - [x] Review/apply/reject bounded AI edit plans; applied changes enter project undo history
 - [ ] Refine an existing plan conversationally and compare successive revisions
-- [x] Undoable AI plan application with a human-readable change summary and affected-layer selection
+- [x] Undoable AI plan application with a human-readable change summary and selection of the last affected layer by stable layer ID
 - [ ] Expand AI operation coverage across effects, masks, compositing, media, and timeline systems
 - [ ] AI-assisted layout, animation, effects, tracking, compositing, and troubleshooting
 
