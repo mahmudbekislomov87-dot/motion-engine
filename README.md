@@ -26,12 +26,13 @@ The engine is independent of any AI provider. Claude, GPT, Gemini, and other sys
 - 2D transforms: position, scale, rotation, opacity
 - Scalar keyframe tracks with Linear, Ease In, Ease Out, and Ease In Out interpolation
 - Composition layer ordering
+- Optional linear gradients for rectangle and ellipse shapes
 - Project validation and atomic JSON writes in the MCP layer
 - MCP tools for project creation, layer editing, transform/keyframe changes, validation, PNG preview, and MP4 export
 - Workspace-restricted file paths and explicit overwrite controls
 - Rust and Python CI workflows
 
-The renderer is an early CPU-based 2D prototype. It is not yet a full professional editor or an After Effects replacement. Audio, masks, gradients, blend modes, motion blur, GPU acceleration, advanced typography, 3D, and VFX are not implemented yet. The complete Claude-local-MCP workflow has not yet been manually verified.
+The renderer is an early CPU-based 2D prototype. It is not yet a full professional editor or an After Effects replacement. Audio, masks, blend modes, motion blur, GPU acceleration, radial gradients, advanced typography, 3D, and VFX are not implemented yet. The complete Claude-local-MCP workflow has not yet been manually verified.
 
 ## Development priorities
 
