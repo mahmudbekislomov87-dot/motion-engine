@@ -139,6 +139,25 @@ def _validate_project(project: Any) -> None:
         if not 0.0 <= glow_radius <= 64.0:
             raise ValueError(f"{prefix}.glow_radius must be between 0 and 64 pixels.")
 
+        drop_shadow = layer.get("drop_shadow")
+        if drop_shadow is not None:
+            if not isinstance(drop_shadow, dict):
+                raise ValueError(f"{prefix}.drop_shadow must be an object.")
+            shadow_color = drop_shadow.get("color")
+            if not isinstance(shadow_color, dict):
+                raise ValueError(f"{prefix}.drop_shadow.color must be an RGBA object.")
+            for channel in ("r", "g", "b", "a"):
+                value = _finite_number(shadow_color.get(channel), f"{prefix}.drop_shadow.color.{channel}")
+                if not 0 <= value <= 1:
+                    raise ValueError(f"{prefix}.drop_shadow.color.{channel} must be between 0 and 1.")
+            for offset in ("offset_x", "offset_y"):
+                value = _finite_number(drop_shadow.get(offset), f"{prefix}.drop_shadow.{offset}")
+                if abs(value) > 10_000:
+                    raise ValueError(f"{prefix}.drop_shadow.{offset} must be within -10000..10000 pixels.")
+            shadow_blur = _finite_number(drop_shadow.get("blur_radius"), f"{prefix}.drop_shadow.blur_radius")
+            if not 0 <= shadow_blur <= 64:
+                raise ValueError(f"{prefix}.drop_shadow.blur_radius must be between 0 and 64 pixels.")
+
         mask = layer.get("mask")
         if mask is not None:
             if not isinstance(mask, dict):
@@ -331,6 +350,7 @@ def engine_capabilities() -> dict[str, list[str]]:
             "set and clear rectangle or ellipse alpha masks on layers",
             "set per-layer Gaussian blur radius",
             "set and clear per-layer additive outer glow",
+            "set and clear colored offset drop shadows on text and shape layers",
             "apply and clear linear gradients on shape layers",
             "set and replace transform-channel keyframes",
             "update static layer transforms",
@@ -527,6 +547,66 @@ def set_blend_mode(
     layer["blend_mode"] = blend_mode
     _write_project(path, project)
     return {"status": "success", "layer_id": layer_id, "blend_mode": blend_mode}
+
+
+@mcp.tool()
+def set_drop_shadow(
+    project_path: str,
+    layer_id: str,
+    offset_x: float = 8.0,
+    offset_y: float = 8.0,
+    blur_radius: float = 8.0,
+    r: float = 0.0,
+    g: float = 0.0,
+    b: float = 0.0,
+    a: float = 0.65,
+) -> dict[str, Any]:
+    """Set a colored drop shadow with pixel offsets and Gaussian blur.
+
+    Shadow offsets must be within -10000..10000 pixels; blur radius is 0..64.
+    Color channels are normalized RGBA values from 0 to 1.
+    """
+    numeric_x = _finite_number(offset_x, "offset_x")
+    numeric_y = _finite_number(offset_y, "offset_y")
+    numeric_blur = _finite_number(blur_radius, "blur_radius")
+    if abs(numeric_x) > 10_000 or abs(numeric_y) > 10_000:
+        raise ValueError("Shadow offsets must be within -10000..10000 pixels.")
+    if not 0.0 <= numeric_blur <= 64.0:
+        raise ValueError("blur_radius must be between 0 and 64 pixels.")
+    color = {channel: _finite_number(value, channel) for channel, value in
+             (("r", r), ("g", g), ("b", b), ("a", a))}
+    if any(not 0.0 <= value <= 1.0 for value in color.values()):
+        raise ValueError("Shadow color channels must be between 0 and 1.")
+    path, project = _read_project(project_path)
+    layer = next(
+        (item for item in project["composition"]["layers"] if item["id"] == layer_id),
+        None,
+    )
+    if layer is None:
+        raise ValueError(f"Layer not found: {layer_id}")
+    layer["drop_shadow"] = {
+        "color": color,
+        "offset_x": numeric_x,
+        "offset_y": numeric_y,
+        "blur_radius": numeric_blur,
+    }
+    _write_project(path, project)
+    return {"status": "success", "layer_id": layer_id, "drop_shadow": layer["drop_shadow"]}
+
+
+@mcp.tool()
+def clear_drop_shadow(project_path: str, layer_id: str) -> dict[str, str]:
+    """Remove the drop shadow from a text or shape layer."""
+    path, project = _read_project(project_path)
+    layer = next(
+        (item for item in project["composition"]["layers"] if item["id"] == layer_id),
+        None,
+    )
+    if layer is None:
+        raise ValueError(f"Layer not found: {layer_id}")
+    layer.pop("drop_shadow", None)
+    _write_project(path, project)
+    return {"status": "success", "layer_id": layer_id, "drop_shadow": "cleared"}
 
 
 @mcp.tool()
