@@ -249,7 +249,7 @@ pub enum AiRouteError {
     PricingUnknown,
 }
 
-fn estimate_cost(model: &ModelConfig, input_tokens: u64, output_tokens: u64) -> u64 {
+pub fn estimate_cost(model: &ModelConfig, input_tokens: u64, output_tokens: u64) -> u64 {
     fn part(tokens: u64, rate: u64) -> u64 {
         let product = (tokens as u128).saturating_mul(rate as u128);
         ((product + 999_999) / 1_000_000).min(u64::MAX as u128) as u64
