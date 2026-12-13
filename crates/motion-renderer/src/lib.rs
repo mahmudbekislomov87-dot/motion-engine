@@ -4,7 +4,7 @@
 //! yet a GPU renderer or a full professional compositing pipeline.
 
 use fontdue::{Font, FontSettings};
-use motion_core::{AlphaMask, BlendMode, Color, DropShadow, Layer, LinearGradient, Project, ShapeKind, TrackMatte, TrackMatteMode, Transform};
+use motion_core::{AlphaMask, AudioLayer, BlendMode, Color, DropShadow, Layer, LinearGradient, Project, ShapeKind, TrackMatte, TrackMatteMode, Transform};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::BufWriter;
@@ -57,6 +57,8 @@ pub enum RenderError {
     Image(String),
     #[error("video layer could not be decoded: {0}")]
     Video(String),
+    #[error("audio asset could not be prepared: {0}")]
+    Audio(String),
 }
 
 /// Read image dimensions without decoding the full pixel buffer.
@@ -239,7 +241,7 @@ fn render_frame_with_font(
         match layer {
             Layer::Text(text) => text.track_matte.as_ref().map(|matte| matte.source_layer_id.as_str()),
             Layer::Shape(shape) => shape.track_matte.as_ref().map(|matte| matte.source_layer_id.as_str()),
-            Layer::Image(_) | Layer::Video(_) => None,
+            Layer::Image(_) | Layer::Video(_) | Layer::Audio(_) => None,
         }
     }).collect();
 
@@ -288,6 +290,7 @@ fn layer_id(layer: &Layer) -> &str {
         Layer::Shape(shape) => &shape.id,
         Layer::Image(image) => &image.id,
         Layer::Video(video) => &video.id,
+        Layer::Audio(audio) => &audio.id,
     }
 }
 
@@ -297,6 +300,7 @@ fn layer_is_active(layer: &Layer, time_seconds: f64) -> bool {
         Layer::Shape(shape) => time_seconds >= shape.start_seconds && time_seconds < shape.end_seconds,
         Layer::Image(image) => time_seconds >= image.start_seconds && time_seconds < image.end_seconds,
         Layer::Video(video) => time_seconds >= video.start_seconds && time_seconds < video.end_seconds,
+        Layer::Audio(_) => false,
     }
 }
 
@@ -304,7 +308,7 @@ fn layer_track_matte(layer: &Layer) -> Option<&TrackMatte> {
     match layer {
         Layer::Text(text) => text.track_matte.as_ref(),
         Layer::Shape(shape) => shape.track_matte.as_ref(),
-        Layer::Image(_) | Layer::Video(_) => None,
+        Layer::Image(_) | Layer::Video(_) | Layer::Audio(_) => None,
     }
 }
 
@@ -314,6 +318,7 @@ fn layer_effects(layer: &Layer) -> (f64, f64, Option<DropShadow>, BlendMode) {
         Layer::Shape(shape) => (shape.blur_radius, shape.glow_radius, shape.drop_shadow, shape.blend_mode),
         Layer::Image(image) => (0.0, 0.0, None, image.blend_mode),
         Layer::Video(video) => (0.0, 0.0, None, video.blend_mode),
+        Layer::Audio(_) => (0.0, 0.0, None, BlendMode::Normal),
     }
 }
 
@@ -368,6 +373,7 @@ fn render_layer_pixels(
                 video.width, video.height, transform, video.blend_mode,
             );
         }
+        Layer::Audio(_) => {}
     }
     Ok(pixels)
 }
@@ -507,6 +513,84 @@ pub fn export_mp4(
 }
 
 /// Export while resolving still-image sources relative to the project folder.
+fn load_audio_assets<'a>(
+    project: &'a Project,
+    asset_root: Option<&Path>,
+) -> Result<Vec<(&'a AudioLayer, PathBuf)>, RenderError> {
+    let clips = project.composition.layers.iter().filter_map(|layer| {
+        if let Layer::Audio(audio) = layer { Some(audio) } else { None }
+    }).collect::<Vec<_>>();
+    if clips.is_empty() { return Ok(Vec::new()); }
+    let root = asset_root.ok_or_else(|| RenderError::Audio(
+        "project folder is required to resolve audio assets".into(),
+    ))?.canonicalize().map_err(|error| RenderError::Audio(error.to_string()))?;
+    let mut assets = Vec::with_capacity(clips.len());
+    for clip in clips {
+        let path = root.join(&clip.source).canonicalize()
+            .map_err(|error| RenderError::Audio(format!("{} ({error})", clip.source)))?;
+        if !path.starts_with(&root) {
+            return Err(RenderError::Audio("audio asset resolves outside the project folder".into()));
+        }
+        if !path.is_file() {
+            return Err(RenderError::Audio(format!("audio asset does not exist: {}", path.display())));
+        }
+        assets.push((clip, path));
+    }
+    Ok(assets)
+}
+
+fn atempo_filters(rate: f64) -> String {
+    let mut remaining = rate;
+    let mut filters = Vec::new();
+    while remaining > 2.0 {
+        filters.push("atempo=2.0".to_string());
+        remaining /= 2.0;
+    }
+    while remaining < 0.5 {
+        filters.push("atempo=0.5".to_string());
+        remaining /= 0.5;
+    }
+    filters.push(format!("atempo={remaining:.6}"));
+    filters.join(",")
+}
+
+fn build_audio_filter_graph(assets: &[(&AudioLayer, PathBuf)]) -> Option<String> {
+    if assets.is_empty() { return None; }
+    let mut filters = Vec::with_capacity(assets.len() + 1);
+    let mut labels = Vec::with_capacity(assets.len());
+    for (index, (clip, _)) in assets.iter().enumerate() {
+        let clip_duration = clip.end_seconds - clip.start_seconds;
+        let source_duration = clip_duration * clip.playback_rate;
+        let mut chain = vec![
+            format!("atrim=start={:.6}:duration={source_duration:.6}", clip.source_in_seconds),
+            "asetpts=PTS-STARTPTS".to_string(),
+            atempo_filters(clip.playback_rate),
+            format!("volume={:.6}", clip.volume),
+        ];
+        if clip.fade_in_seconds > 0.0 {
+            chain.push(format!("afade=t=in:st=0:d={:.6}", clip.fade_in_seconds));
+        }
+        if clip.fade_out_seconds > 0.0 {
+            chain.push(format!(
+                "afade=t=out:st={:.6}:d={:.6}",
+                (clip_duration - clip.fade_out_seconds).max(0.0),
+                clip.fade_out_seconds,
+            ));
+        }
+        let delay_ms = (clip.start_seconds * 1000.0).round() as u64;
+        chain.push(format!("adelay={delay_ms}:all=1"));
+        let label = format!("a{index}");
+        filters.push(format!("[{}:a]{}[{label}]", index + 1, chain.join(",")));
+        labels.push(format!("[{label}]"));
+    }
+    filters.push(format!(
+        "{}amix=inputs={}:duration=longest:dropout_transition=0,alimiter=limit=0.95[aout]",
+        labels.join(""),
+        assets.len(),
+    ));
+    Some(filters.join(";"))
+}
+
 pub fn export_mp4_with_assets(
     project: &Project,
     font_path: &Path,
@@ -530,6 +614,7 @@ pub fn export_mp4_with_assets(
 
     let font = load_font(font_path)?;
     let image_cache = load_image_assets(project, asset_root)?;
+    let audio_assets = load_audio_assets(project, asset_root)?;
     let temp_dir = TempDir::new()?;
     let frame_count = (project.composition.duration_seconds * project.composition.fps).ceil()
         as u64;
@@ -551,8 +636,20 @@ pub fn export_mp4_with_assets(
         .arg("-hide_banner")
         .arg("-loglevel").arg("error")
         .arg("-framerate").arg(format!("{}", project.composition.fps))
-        .arg("-i").arg(input_pattern)
-        .arg("-frames:v").arg(frame_count.to_string())
+        .arg("-i").arg(input_pattern);
+    for (_, path) in &audio_assets {
+        command.arg("-i").arg(path);
+    }
+    let audio_filters = build_audio_filter_graph(&audio_assets);
+    if let Some(filter_graph) = audio_filters {
+        command.arg("-filter_complex").arg(filter_graph)
+            .arg("-map").arg("0:v:0").arg("-map").arg("[aout]")
+            .arg("-c:a").arg("aac").arg("-b:a").arg("192k").arg("-ar").arg("48000");
+    } else {
+        command.arg("-map").arg("0:v:0").arg("-an");
+    }
+    command.arg("-frames:v").arg(frame_count.to_string())
+        .arg("-t").arg(format!("{:.6}", project.composition.duration_seconds))
         .arg("-c:v").arg("libx264")
         .arg("-pix_fmt").arg("yuv420p")
         .arg("-movflags").arg("+faststart")
