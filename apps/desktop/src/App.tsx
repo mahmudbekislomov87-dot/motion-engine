@@ -503,7 +503,7 @@ function App() {
                       .filter((time) => Number.isFinite(time) && time >= 0 && time <= duration)
                   )].sort((left, right) => left - right);
                   return <div className="track-row" key={layer.id}>
-                    <div className="clip" style={{ left: "0%", width: "100%", background: layer.color + "33", borderColor: layer.color }} />
+                    <div className="clip" style={{ left: `${duration ? (Number(projectLayer?.start_seconds ?? 0) / duration) * 100 : 0}%`, width: `${duration ? (Math.max(0, Number(projectLayer?.end_seconds ?? duration) - Number(projectLayer?.start_seconds ?? 0)) / duration) * 100 : 0}%`, background: layer.color + "33", borderColor: layer.color }} />
                     {keyframeTimes.map((time) => <button
                       key={time}
                       type="button"
