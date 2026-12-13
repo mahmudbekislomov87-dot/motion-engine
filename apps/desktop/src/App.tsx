@@ -627,7 +627,9 @@ function App() {
                       .filter((time) => Number.isFinite(time) && time >= 0 && time <= duration)
                   )].sort((left, right) => left - right);
                   return <div className="track-row" key={layer.id}>
-                    <div className="clip" style={{ left: `${duration ? (Number(projectLayer?.start_seconds ?? 0) / duration) * 100 : 0}%`, width: `${duration ? (Math.max(0, Number(projectLayer?.end_seconds ?? duration) - Number(projectLayer?.start_seconds ?? 0)) / duration) * 100 : 0}%`, background: layer.color + "33", borderColor: layer.color }} />
+                    <div className={projectLayer?.kind === "audio" ? "clip audio-clip" : "clip"} style={{ left: `${duration ? (Number(projectLayer?.start_seconds ?? 0) / duration) * 100 : 0}%`, width: `${duration ? (Math.max(0, Number(projectLayer?.end_seconds ?? duration) - Number(projectLayer?.start_seconds ?? 0)) / duration) * 100 : 0}%`, background: layer.color + "33", borderColor: layer.color }}>
+                      {projectLayer?.kind === "audio" && selectedLayer === layer.id && audioWaveform.length > 0 && <div className="audio-waveform">{audioWaveform.map((peak, peakIndex) => <span key={peakIndex} style={{ height: `${Math.max(2, peak * 100)}%` }} />)}</div>}
+                    </div>
                     {keyframeTimes.map((time) => <button
                       key={time}
                       type="button"
