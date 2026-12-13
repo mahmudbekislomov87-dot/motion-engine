@@ -64,6 +64,25 @@ impl VideoFrameCache {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VideoQuality {
+    Draft,
+    Standard,
+    High,
+    Maximum,
+}
+
+impl VideoQuality {
+    fn ffmpeg_settings(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Draft => ("28", "veryfast"),
+            Self::Standard => ("23", "medium"),
+            Self::High => ("18", "slow"),
+            Self::Maximum => ("15", "slow"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct RenderOptions {
     pub background: Color,
@@ -789,7 +808,7 @@ pub fn export_mp4_with_assets(
 ) -> Result<(), RenderError> {
     export_mp4_with_assets_controlled(
         project, font_path, output_path, ffmpeg_path, asset_root, options, overwrite,
-        |_, _, _| {}, &|| false,
+        VideoQuality::Standard, |_, _, _| {}, &|| false,
     )
 }
 
@@ -803,6 +822,7 @@ pub fn export_mp4_with_assets_controlled<F>(
     asset_root: Option<&Path>,
     options: RenderOptions,
     overwrite: bool,
+    quality: VideoQuality,
     mut progress: F,
     is_cancelled: &dyn Fn() -> bool,
 ) -> Result<(), RenderError>
@@ -865,9 +885,12 @@ where
     } else {
         command.arg("-map").arg("0:v:0").arg("-an");
     }
+    let (crf, preset) = quality.ffmpeg_settings();
     command.arg("-frames:v").arg(frame_count.to_string())
         .arg("-t").arg(format!("{:.6}", project.composition.duration_seconds))
         .arg("-c:v").arg("libx264")
+        .arg("-crf").arg(crf)
+        .arg("-preset").arg(preset)
         .arg("-pix_fmt").arg("yuv420p")
         .arg("-movflags").arg("+faststart")
         .arg(&temp_output)
