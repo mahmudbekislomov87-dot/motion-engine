@@ -20,6 +20,9 @@
 ## Milestone 2 — First rendered output
 - [x] Add a simple CPU 2D frame renderer
 - [x] Render text and rectangle/ellipse layers
+- [x] Add portable still-image layer model and validation
+- [x] Render imported still-image layers in PNG preview and MP4 export
+- [x] Cache decoded image assets across export frames
 - [x] Sample frames at composition FPS
 - [x] Export MP4 through local FFmpeg CLI
 - [x] Add a single-frame PNG preview command
@@ -57,4 +60,16 @@
 - [ ] Plugin interface and performance profiling
 - [ ] Security review and package distribution
 
-Cloud rendering and a desktop UI are later products, not prerequisites for the first MVP.
+## Milestone 6 — Desktop Studio and media timeline
+- [x] Tauri 2 + React/TypeScript desktop editor foundation
+- [x] Native project open/save and Rust-side validation
+- [x] Timeline layer selection, transform inspector, and keyframe editing
+- [x] Portable project media library with import and removal
+- [x] Place still images on the timeline with transform animation and preview/export
+- [ ] Add video layers with frame-accurate seeking and trim handles
+- [ ] Add audio tracks, waveform display, gain, fades, and export mixing
+- [ ] Add real-time playback and render caching
+- [ ] Add render queue progress, cancellation, and recovery
+- [ ] Add multi-provider AI manager with explicit approval and spending limits
+
+Cloud rendering remains optional; the desktop application should remain usable locally without an AI provider.
