@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AlphaMask, BlendMode, Color, DropShadow, Easing, Keyframe, Layer, LinearGradient, Project, TrackMatte, TrackMatteMode,
+    AlphaMask, BlendMode, Color, DropShadow, Easing, Keyframe, Layer, LinearGradient, Project, TrackMatte,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
