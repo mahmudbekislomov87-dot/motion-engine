@@ -32,8 +32,9 @@ The engine is independent of any AI provider. Claude, GPT, Gemini, and other sys
 - Local-space rectangle and ellipse alpha masks, including inverted masks
 - Per-layer Gaussian blur with premultiplied-alpha filtering and compositing
 - Per-layer additive outer glow generated from the layer alpha silhouette
+- Per-layer colored drop shadows with independent X/Y offsets and Gaussian blur
 - Project validation and atomic JSON writes in the MCP layer
-- MCP tools for project creation, layer editing, transform/keyframe changes, Bezier paths, blend modes, alpha masks, Gaussian blur, glow, validation, PNG preview, and MP4 export
+- MCP tools for project creation, layer editing, transform/keyframe changes, Bezier paths, blend modes, alpha masks, Gaussian blur, glow, drop shadows, validation, PNG preview, and MP4 export
 - Workspace-restricted file paths and explicit overwrite controls
 - Rust and Python CI workflows
 
