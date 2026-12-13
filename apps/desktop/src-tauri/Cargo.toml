@@ -12,3 +12,6 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+motion-core = { path = "../../../crates/motion-core" }
+motion-renderer = { path = "../../../crates/motion-renderer" }
+serde_json = "1"
