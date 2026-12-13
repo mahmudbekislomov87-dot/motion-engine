@@ -4,9 +4,9 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 
 type Panel = "media" | "effects" | "text";
 type EngineStatus = { name: string; renderer: string; available: boolean; projectSchema: string };
-type Layer = { id: number; name: string; kind: "Text" | "Shape" | "Image" | "Video"; color: string };
+type Layer = { id: number; name: string; kind: "Text" | "Shape" | "Image" | "Video" | "Audio"; color: string };
 type TransformKey = "x" | "y" | "scale_x" | "scale_y" | "rotation_degrees" | "opacity";
-type ProjectLayer = Record<string, any> & { kind: "text" | "shape" | "image" | "video"; transform: Record<string, number> };
+type ProjectLayer = Record<string, any> & { kind: "text" | "shape" | "image" | "video" | "audio"; transform?: Record<string, number> };
 type MediaAsset = { id: string; name: string; relative_path: string; kind: "image" | "video" | "audio" | "font"; size_bytes: number; pixel_width?: number; pixel_height?: number };
 
 const initialProject = {
@@ -26,6 +26,7 @@ function App() {
   const [projectJson, setProjectJson] = useState(JSON.stringify(initialProject));
   const [projectPath, setProjectPath] = useState<string | null>(null);
   const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
+  const [audioWaveform, setAudioWaveform] = useState<number[]>([]);
   const [projectMessage, setProjectMessage] = useState("");
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [previewTime, setPreviewTime] = useState(0);
@@ -103,9 +104,9 @@ function App() {
       setProjectJson(loaded);
       const loadedLayers: Layer[] = parsed.composition.layers.map((layer, index) => ({
         id: index + 1,
-        name: layer.kind === "text" ? String(layer.text || "Text layer") : layer.kind === "image" ? String(layer.source || "Image layer") : layer.kind === "video" ? String(layer.source || "Video layer") : "Shape layer",
-        kind: layer.kind === "text" ? "Text" : layer.kind === "image" ? "Image" : layer.kind === "video" ? "Video" : "Shape",
-        color: layer.kind === "text" ? "#8b7cff" : layer.kind === "image" ? "#d4a85c" : layer.kind === "video" ? "#bd7c56" : "#4b9d8d",
+        name: layer.kind === "text" ? String(layer.text || "Text layer") : layer.kind === "image" ? String(layer.source || "Image layer") : layer.kind === "video" ? String(layer.source || "Video layer") : layer.kind === "audio" ? String(layer.source || "Audio layer") : "Shape layer",
+        kind: layer.kind === "text" ? "Text" : layer.kind === "image" ? "Image" : layer.kind === "video" ? "Video" : layer.kind === "audio" ? "Audio" : "Shape",
+        color: layer.kind === "text" ? "#8b7cff" : layer.kind === "image" ? "#d4a85c" : layer.kind === "video" ? "#bd7c56" : layer.kind === "audio" ? "#4da6bd" : "#4b9d8d",
       }));
       setLayers(loadedLayers);
       setSelectedLayer(loadedLayers[0]?.id ?? 0);
@@ -328,6 +329,64 @@ function App() {
     setProjectMessage(field === "source_in_seconds" ? "Video source offset updated" : "Video playback rate updated");
   };
 
+  const updateSelectedAudioSettings = (field: "source_in_seconds" | "volume" | "playback_rate" | "fade_in_seconds" | "fade_out_seconds", value: number) => {
+    if (!Number.isFinite(value) || selectedIndex < 0 || selectedProjectLayer?.kind !== "audio") return;
+    const next = JSON.parse(projectJson) as typeof initialProject;
+    const layer = next.composition.layers[selectedIndex];
+    const clipDuration = Number(layer.end_seconds) - Number(layer.start_seconds);
+    const limits: Record<string, number[]> = {
+      source_in_seconds: [0, 1_000_000], volume: [0, 4], playback_rate: [0.05, 8],
+      fade_in_seconds: [0, clipDuration], fade_out_seconds: [0, clipDuration],
+    };
+    layer[field] = Math.min(limits[field][1], Math.max(limits[field][0], value));
+    commitProject(JSON.stringify(next));
+    setProjectMessage("Audio clip settings updated");
+  };
+
+  const addAudioLayer = (asset: MediaAsset) => {
+    if (asset.kind !== "audio") return;
+    if (!projectPath) {
+      setProjectMessage("Save the project before adding audio clips.");
+      return;
+    }
+    const id = Math.max(0, ...layers.map((layer) => layer.id)) + 1;
+    const next = JSON.parse(projectJson) as typeof initialProject;
+    const audioLayer: ProjectLayer = {
+      kind: "audio",
+      id: `audio-${Date.now()}-${id}`,
+      source: asset.relative_path,
+      start_seconds: 0,
+      end_seconds: next.composition.duration_seconds,
+      source_in_seconds: 0,
+      volume: 1,
+      playback_rate: 1,
+      fade_in_seconds: 0,
+      fade_out_seconds: 0,
+    };
+    next.composition.layers.unshift(audioLayer);
+    commitProject(JSON.stringify(next));
+    setLayers((current) => [{ id, name: asset.name, kind: "Audio", color: "#4da6bd" }, ...current]);
+    setSelectedLayer(id);
+    setAudioWaveform([]);
+    setProjectMessage(`Added ${asset.name} as an audio clip`);
+  };
+
+  const loadAudioWaveform = async () => {
+    if (!projectPath || selectedProjectLayer?.kind !== "audio") return;
+    const asset = mediaAssets.find((item) => item.relative_path === selectedProjectLayer.source);
+    if (!asset) {
+      setProjectMessage("Audio asset is missing from this project's media library.");
+      return;
+    }
+    try {
+      const ffmpegPath = await open({ title: "Choose FFmpeg to analyze audio waveform", multiple: false, filters: [{ name: "FFmpeg", extensions: ["exe"] }] });
+      if (!ffmpegPath || Array.isArray(ffmpegPath)) return;
+      const peaks = await invoke<number[]>("audio_waveform", { assetId: asset.id, projectPath, ffmpegPath });
+      setAudioWaveform(peaks);
+      setProjectMessage(`Waveform loaded · ${peaks.length} samples`);
+    } catch (error) { setProjectMessage(String(error)); }
+  };
+
   const updateSelectedTiming = (field: "start_seconds" | "end_seconds", value: number) => {
     if (!Number.isFinite(value) || selectedIndex < 0) return;
     const next = JSON.parse(projectJson) as typeof initialProject;
@@ -345,6 +404,7 @@ function App() {
     if (!Number.isFinite(value) || selectedIndex < 0) return;
     const next = JSON.parse(projectJson) as typeof initialProject;
     const transform = next.composition.layers[selectedIndex].transform;
+    if (!transform) return;
     transform[field] = field === "opacity" ? Math.min(1, Math.max(0, value)) : value;
     commitProject(JSON.stringify(next));
   };
@@ -385,7 +445,7 @@ function App() {
   };
 
   const addTransformKeyframes = () => {
-    if (selectedIndex < 0 || !selectedProjectLayer) return;
+    if (selectedIndex < 0 || !selectedProjectLayer || selectedProjectLayer.kind === "audio") return;
     const next = JSON.parse(projectJson) as typeof initialProject;
     const layer = next.composition.layers[selectedIndex];
     const animation = (layer.animation ?? {}) as Record<string, { keyframes?: Array<{ time_seconds: number; value: number; easing: string }> }>;
@@ -523,7 +583,7 @@ function App() {
           {activePanel === "media" && <section className="panel-content">
             <div className="section-heading"><span>PROJECT MEDIA · {mediaAssets.length}</span><button type="button" className="small-plus" aria-label="Import media" onClick={importMedia}>+</button></div>
             {!mediaAssets.length ? <div className="empty-media"><div className="upload-icon">↑</div><b>Import your media</b><span>Images, video, audio and fonts are copied into a project asset folder.</span><button type="button" className="outline-button" onClick={importMedia}>Import files</button></div> :
-              <div className="media-list">{mediaAssets.map((asset) => <div className="media-item" key={asset.id}><span className={`media-kind ${asset.kind}`}>{asset.kind === "image" ? "IMG" : asset.kind === "video" ? "VID" : asset.kind === "audio" ? "AUD" : "FNT"}</span><span className="media-meta"><b title={asset.name}>{asset.name}</b><small>{asset.kind.toUpperCase()} · {asset.pixel_width && asset.pixel_height ? `${asset.pixel_width}×${asset.pixel_height} · ` : ""}{formatBytes(asset.size_bytes)}</small></span>{asset.kind === "image" && <button type="button" className="media-add" title={`Add ${asset.name} to timeline`} onClick={() => addImageLayer(asset)}>＋</button>}{asset.kind === "video" && <button type="button" className="media-add" title={`Add ${asset.name} as video layer`} onClick={() => addVideoLayer(asset)}>＋</button>}<button type="button" className="media-remove" title={`Remove ${asset.name}`} aria-label={`Remove ${asset.name}`} onClick={() => removeMedia(asset)}>×</button></div>)}</div>}
+              <div className="media-list">{mediaAssets.map((asset) => <div className="media-item" key={asset.id}><span className={`media-kind ${asset.kind}`}>{asset.kind === "image" ? "IMG" : asset.kind === "video" ? "VID" : asset.kind === "audio" ? "AUD" : "FNT"}</span><span className="media-meta"><b title={asset.name}>{asset.name}</b><small>{asset.kind.toUpperCase()} · {asset.pixel_width && asset.pixel_height ? `${asset.pixel_width}×${asset.pixel_height} · ` : ""}{formatBytes(asset.size_bytes)}</small></span>{asset.kind === "image" && <button type="button" className="media-add" title={`Add ${asset.name} to timeline`} onClick={() => addImageLayer(asset)}>＋</button>}{asset.kind === "video" && <button type="button" className="media-add" title={`Add ${asset.name} as video layer`} onClick={() => addVideoLayer(asset)}>＋</button>}{asset.kind === "audio" && <button type="button" className="media-add" title={`Add ${asset.name} as audio layer`} onClick={() => addAudioLayer(asset)}>＋</button>}<button type="button" className="media-remove" title={`Remove ${asset.name}`} aria-label={`Remove ${asset.name}`} onClick={() => removeMedia(asset)}>×</button></div>)}</div>}
             <button type="button" className="outline-button media-import-more" onClick={importMedia}>＋ Import more media</button>
           </section>}
           {activePanel === "effects" && <section className="panel-content"><div className="section-heading">EFFECT LIBRARY</div><p className="muted small">The native effect system is being connected.</p></section>}
@@ -598,7 +658,7 @@ function App() {
             {selectedProjectLayer && <>
               <div className="section-heading">LAYER</div>
               <input aria-label="Layer text" value={selectedProjectLayer.kind === "text" ? String(selectedProjectLayer.text ?? "") : (layers.find((layer) => layer.id === selectedLayer)?.name ?? "Shape layer")} onChange={(event) => updateSelectedText(event.target.value)} disabled={selectedProjectLayer.kind !== "text"} />
-              <div className="layer-edit-actions"><button type="button" onClick={addTransformKeyframes}>＋ Add keyframes at {previewTime.toFixed(2)}s</button><button type="button" onClick={deleteSelectedLayer}>Delete layer</button></div>
+              <div className="layer-edit-actions"><button type="button" onClick={addTransformKeyframes} disabled={selectedProjectLayer.kind === "audio"}>＋ Add keyframes at {previewTime.toFixed(2)}s</button><button type="button" onClick={deleteSelectedLayer}>Delete layer</button></div>
               <div className="property-grid layer-timing-grid">
                 <label>Start (s)<input type="number" min="0" max={selectedProjectLayer.end_seconds - 0.01} step="0.01" value={Number(selectedProjectLayer.start_seconds ?? 0)} onChange={(event) => updateSelectedTiming("start_seconds", Number(event.target.value))} /></label>
                 <label>End (s)<input type="number" min={Number(selectedProjectLayer.start_seconds ?? 0) + 0.01} max={duration} step="0.01" value={Number(selectedProjectLayer.end_seconds ?? duration)} onChange={(event) => updateSelectedTiming("end_seconds", Number(event.target.value))} /></label>
@@ -606,8 +666,19 @@ function App() {
               {selectedProjectLayer.kind === "video" && <div className="property-grid layer-timing-grid">
                 <label>Source in (s)<input type="number" min="0" step="0.01" value={Number(selectedProjectLayer.source_in_seconds ?? 0)} onChange={(event) => updateSelectedVideoTiming("source_in_seconds", Number(event.target.value))} /></label>
                 <label>Playback rate<input type="number" min="0.05" max="8" step="0.05" value={Number(selectedProjectLayer.playback_rate ?? 1)} onChange={(event) => updateSelectedVideoTiming("playback_rate", Number(event.target.value))} /></label>
-              </div>}
-              <div className="property-grid">{selectedProjectLayer.kind === "text" ? <label>Font size<input type="number" min="1" max="1000" value={Number(selectedProjectLayer.font_size ?? 72)} onChange={(event) => updateSelectedDimension("font_size", Number(event.target.value))} /></label> : <><label>Width<input type="number" min="1" value={Number(selectedProjectLayer.width ?? 320)} onChange={(event) => updateSelectedDimension("width", Number(event.target.value))} /></label><label>Height<input type="number" min="1" value={Number(selectedProjectLayer.height ?? 180)} onChange={(event) => updateSelectedDimension("height", Number(event.target.value))} /></label></>}{selectedProjectLayer.kind !== "image" && selectedProjectLayer.kind !== "video" && <label>Fill color<input aria-label="Layer fill color" type="color" value={`#${["r", "g", "b"].map((key) => Math.round(Math.min(1, Math.max(0, Number(selectedProjectLayer.fill?.[key] ?? 1))) * 255).toString(16).padStart(2, "0")).join("")}`} onChange={(event) => updateSelectedColor(event.target.value)} /></label>}</div>
+              </div>}              {selectedProjectLayer.kind === "audio" && <>
+                <div className="section-heading effects-heading">AUDIO CLIP</div>
+                <div className="property-grid layer-timing-grid">
+                  <label>Source in (s)<input type="number" min="0" step="0.01" value={Number(selectedProjectLayer.source_in_seconds ?? 0)} onChange={(event) => updateSelectedAudioSettings("source_in_seconds", Number(event.target.value))} /></label>
+                  <label>Speed<input type="number" min="0.05" max="8" step="0.05" value={Number(selectedProjectLayer.playback_rate ?? 1)} onChange={(event) => updateSelectedAudioSettings("playback_rate", Number(event.target.value))} /></label>
+                  <label>Volume<input type="number" min="0" max="4" step="0.05" value={Number(selectedProjectLayer.volume ?? 1)} onChange={(event) => updateSelectedAudioSettings("volume", Number(event.target.value))} /></label>
+                  <label>Fade in (s)<input type="number" min="0" max={Number(selectedProjectLayer.end_seconds) - Number(selectedProjectLayer.start_seconds)} step="0.05" value={Number(selectedProjectLayer.fade_in_seconds ?? 0)} onChange={(event) => updateSelectedAudioSettings("fade_in_seconds", Number(event.target.value))} /></label>
+                  <label>Fade out (s)<input type="number" min="0" max={Number(selectedProjectLayer.end_seconds) - Number(selectedProjectLayer.start_seconds)} step="0.05" value={Number(selectedProjectLayer.fade_out_seconds ?? 0)} onChange={(event) => updateSelectedAudioSettings("fade_out_seconds", Number(event.target.value))} /></label>
+                </div>
+                <button type="button" className="outline-button" onClick={loadAudioWaveform}>Load audio waveform</button>
+              </>}
+
+              {selectedProjectLayer.kind !== "audio" && <div className="property-grid">{selectedProjectLayer.kind === "text" ? <label>Font size<input type="number" min="1" max="1000" value={Number(selectedProjectLayer.font_size ?? 72)} onChange={(event) => updateSelectedDimension("font_size", Number(event.target.value))} /></label> : <><label>Width<input type="number" min="1" value={Number(selectedProjectLayer.width ?? 320)} onChange={(event) => updateSelectedDimension("width", Number(event.target.value))} /></label><label>Height<input type="number" min="1" value={Number(selectedProjectLayer.height ?? 180)} onChange={(event) => updateSelectedDimension("height", Number(event.target.value))} /></label></>}{selectedProjectLayer.kind !== "image" && selectedProjectLayer.kind !== "video" && <label>Fill color<input aria-label="Layer fill color" type="color" value={`#${["r", "g", "b"].map((key) => Math.round(Math.min(1, Math.max(0, Number(selectedProjectLayer.fill?.[key] ?? 1))) * 255).toString(16).padStart(2, "0")).join("")}`} onChange={(event) => updateSelectedColor(event.target.value)} /></label>}</div>}
             </>}
             <div className="section-heading">KEYFRAMES <span className="muted">· {selectedKeyframes.length}</span></div>
             {selectedKeyframes.length ? <div className="keyframe-editor">
@@ -621,12 +692,12 @@ function App() {
                 <button type="button" className="keyframe-delete" onClick={() => deleteKeyframe(frame.property, frame.time)} aria-label={`Delete ${frame.property} keyframe at ${frame.time.toFixed(2)} seconds`}>×</button>
               </div>)}
             </div> : <p className="muted small">Select a layer and add transform keyframes to edit their timing and easing.</p>}
-            <div className="section-heading">TRANSFORM</div>
-            <div className="property-grid">
+            {selectedProjectLayer?.kind !== "audio" && <div className="section-heading">TRANSFORM</div> }
+            {selectedProjectLayer?.kind !== "audio" && <div className="property-grid">
               {([["Position X", "x", 0.1], ["Position Y", "y", 0.1], ["Scale X", "scale_x", 0.01], ["Scale Y", "scale_y", 0.01], ["Rotation", "rotation_degrees", 1], ["Opacity", "opacity", 0.01]] as Array<[string, TransformKey, number]>).map(([label, field, step]) => (
-                <label key={field}>{label}<input type="number" step={step} min={field === "opacity" ? 0 : undefined} max={field === "opacity" ? 1 : undefined} value={Number(selectedTransform[field] ?? (field === "x" ? 960 : field === "y" ? 540 : field.startsWith("scale") || field === "opacity" ? 1 : 0))} onChange={(event) => updateSelectedTransform(field, Number(event.target.value))} disabled={!selectedProjectLayer} /></label>
+                <label key={field}>{label}<input type="number" step={step} min={field === "opacity" ? 0 : undefined} max={field === "opacity" ? 1 : undefined} value={Number(selectedTransform[field] ?? (field === "x" ? 960 : field === "y" ? 540 : field.startsWith("scale") || field === "opacity" ? 1 : 0))} onChange={(event) => updateSelectedTransform(field, Number(event.target.value))} disabled={!selectedProjectLayer || selectedProjectLayer.kind === "audio"} /></label>
               ))}
-            </div>
+            </div>}
             <p className="muted small">{selectedProjectLayer ? "Changes apply to the selected layer." : "Select a layer to edit its properties."}</p>
             {(selectedProjectLayer?.kind === "text" || selectedProjectLayer?.kind === "shape") && <><div className="section-heading effects-heading">LAYER EFFECTS</div><div className="property-grid"><label>Gaussian blur<input type="number" min="0" max="64" step="0.5" value={Number(selectedProjectLayer.blur_radius ?? 0)} onChange={(event) => updateSelectedEffect("blur_radius", Number(event.target.value))} /></label><label>Outer glow<input type="number" min="0" max="64" step="0.5" value={Number(selectedProjectLayer.glow_radius ?? 0)} onChange={(event) => updateSelectedEffect("glow_radius", Number(event.target.value))} /></label></div></>}
           </div>
