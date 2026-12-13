@@ -12,7 +12,7 @@ type RenderJob = { id: string; status: "queued" | "running" | "completed" | "fai
 type AiProviderKind = "gemini" | "anthropic" | "open_ai_compatible";
 type AiCapability = "text" | "vision" | "structured_output" | "tool_use" | "long_context";
 type AiModel = { id: string; enabled: boolean; capabilities: AiCapability[]; input_price_micros_per_million: number; output_price_micros_per_million: number; pricing_configured: boolean };
-type AiRouteRequest = { task: "text_planning"; input_tokens: number; expected_output_tokens: number };
+type AiRouteRequest = { task: "text_planning" | "structured_project_edit"; input_tokens: number; expected_output_tokens: number };
 type AiTextTaskResult = { text: string; provider_id: string; model_id: string; input_tokens: number | null; output_tokens: number | null; estimated_cost_micros: number; usage_estimated: boolean; billing_note: string | null };
 type AiEditPreview = { project_json: string; summary: string; changes: string[] };
 type AiProvider = { id: string; kind: AiProviderKind; display_name: string; endpoint: string | null; enabled: boolean; priority: number; allow_fallback: boolean; paid_requests_approved: boolean; monthly_budget_micros: number | null; monthly_spend_micros: number; credential_configured: boolean; models: AiModel[] };
@@ -218,7 +218,7 @@ function App() {
         'Return exactly: {"version":1,"summary":"short explanation","operations":[...]}. Use unique IDs, existing layer IDs for edits, hex colors, composition pixel coordinates, valid timeline times, and at most 20 operations.\n\n' +
         "Current project context:\n" + JSON.stringify(context) + "\n\nUser request:\n" + userPrompt;
       const request: AiRouteRequest = {
-        task: "structured_project_edit" as AiRouteRequest["task"],
+        task: "structured_project_edit",
         input_tokens: Math.max(1, fullPrompt.length),
         expected_output_tokens: 2048,
       };
