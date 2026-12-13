@@ -4,6 +4,7 @@
 //! deliberately kept separate so the same project can use different backends.
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use thiserror::Error;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -239,6 +240,10 @@ impl TransformAnimation {
 
 #[derive(Debug, Error, PartialEq)]
 pub enum ProjectError {
+    #[error("unsupported project schema version: expected 0.2")]
+    UnsupportedSchemaVersion,
+    #[error("layer IDs must be unique within a composition")]
+    DuplicateLayerId,
     #[error("composition width and height must be greater than zero")]
     InvalidDimensions,
     #[error("fps must be finite and greater than zero")]
@@ -267,6 +272,10 @@ pub enum ProjectError {
 
 impl Project {
     pub fn validate(&self) -> Result<(), ProjectError> {
+        if self.schema_version != "0.2" {
+            return Err(ProjectError::UnsupportedSchemaVersion);
+        }
+
         let comp = &self.composition;
         if comp.width == 0 || comp.height == 0 {
             return Err(ProjectError::InvalidDimensions);
@@ -278,7 +287,16 @@ impl Project {
             return Err(ProjectError::InvalidDuration);
         }
 
+        let mut layer_ids = HashSet::with_capacity(comp.layers.len());
         for layer in &comp.layers {
+            let layer_id = match layer {
+                Layer::Text(text) => &text.id,
+                Layer::Shape(shape) => &shape.id,
+            };
+            if !layer_ids.insert(layer_id.as_str()) {
+                return Err(ProjectError::DuplicateLayerId);
+            }
+
             match layer {
                 Layer::Text(text) => {
                     validate_common(
@@ -414,6 +432,20 @@ mod tests {
     #[test]
     fn accepts_valid_project() {
         assert_eq!(sample_project().validate(), Ok(()));
+    }
+
+    #[test]
+    fn rejects_unsupported_schema_version() {
+        let mut project = sample_project();
+        project.schema_version = "99.0".into();
+        assert_eq!(project.validate(), Err(ProjectError::UnsupportedSchemaVersion));
+    }
+
+    #[test]
+    fn rejects_duplicate_layer_ids() {
+        let mut project = sample_project();
+        project.composition.layers.push(project.composition.layers[0].clone());
+        assert_eq!(project.validate(), Err(ProjectError::DuplicateLayerId));
     }
 
     #[test]
