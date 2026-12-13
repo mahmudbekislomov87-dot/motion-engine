@@ -62,8 +62,23 @@ impl ProjectCommand {
     /// incompatible, or the resulting project is invalid, the original project
     /// remains unchanged.
     pub fn apply(&self, project: &mut Project) -> Result<(), String> {
+        Self::apply_batch(project, std::slice::from_ref(self))
+    }
+
+    /// Apply a complete edit transaction atomically. Intermediate commands may
+    /// temporarily reference objects created later in the same batch; the final
+    /// candidate is validated once before it replaces the original project.
+    pub fn apply_batch(project: &mut Project, commands: &[ProjectCommand]) -> Result<(), String> {
+        if commands.is_empty() {
+            return Err("A project command batch cannot be empty.".into());
+        }
+        if commands.len() > 100 {
+            return Err("A project command batch cannot contain more than 100 commands.".into());
+        }
         let mut candidate = project.clone();
-        candidate.apply_unchecked(self)?;
+        for command in commands {
+            candidate.apply_unchecked(command)?;
+        }
         candidate.validate().map_err(|error| format!("Project validation failed: {error}"))?;
         *project = candidate;
         Ok(())
