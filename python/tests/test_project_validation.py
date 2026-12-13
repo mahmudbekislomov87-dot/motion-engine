@@ -98,6 +98,17 @@ class ProjectValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "between 0 and 1"):
             _validate_project(project)
 
+    def test_accepts_supported_blend_mode(self):
+        project = valid_project()
+        project["composition"]["layers"][0]["blend_mode"] = "multiply"
+        _validate_project(project)
+
+    def test_rejects_unknown_blend_mode(self):
+        project = valid_project()
+        project["composition"]["layers"][0]["blend_mode"] = "dissolve"
+        with self.assertRaisesRegex(ValueError, "blend_mode"):
+            _validate_project(project)
+
     def test_accepts_valid_bezier_motion_path(self):
         project = valid_project()
         project["composition"]["layers"][0]["motion_path"] = {
