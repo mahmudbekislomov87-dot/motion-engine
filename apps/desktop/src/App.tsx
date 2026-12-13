@@ -4,7 +4,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 
 type Panel = "media" | "effects" | "text";
 type EngineStatus = { name: string; renderer: string; available: boolean; projectSchema: string };
-type Layer = { id: number; name: string; kind: "Text" | "Shape"; color: string };
+type Layer = { id: number; name: string; kind: "Text" | "Shape" | "Image"; color: string };
 type TransformKey = "x" | "y" | "scale_x" | "scale_y" | "rotation_degrees" | "opacity";
 type ProjectLayer = Record<string, any> & { kind: "text" | "shape"; transform: Record<string, number> };
 type MediaAsset = { id: string; name: string; relative_path: string; kind: "image" | "video" | "audio" | "font"; size_bytes: number };
@@ -104,8 +104,8 @@ function App() {
       const loadedLayers: Layer[] = parsed.composition.layers.map((layer, index) => ({
         id: index + 1,
         name: layer.kind === "text" ? String(layer.text || "Text layer") : "Shape layer",
-        kind: layer.kind === "text" ? "Text" : "Shape",
-        color: layer.kind === "text" ? "#8b7cff" : "#4b9d8d",
+        kind: layer.kind === "text" ? "Text" : layer.kind === "image" ? "Image" : "Shape",
+        color: layer.kind === "text" ? "#8b7cff" : layer.kind === "image" ? "#d4a85c" : "#4b9d8d",
       }));
       setLayers(loadedLayers);
       setSelectedLayer(loadedLayers[0]?.id ?? 0);
@@ -164,7 +164,7 @@ function App() {
       });
       if (!fontPath || Array.isArray(fontPath)) return;
       const image = await invoke<string>("render_preview_frame", {
-        projectJson, fontPath, timeSeconds: Math.min(previewTime, duration - 0.001),
+        projectJson, fontPath, timeSeconds: Math.min(previewTime, duration - 0.001), projectPath: projectPath ?? "",
       });
       setPreviewImage(image);
       setProjectMessage("Preview rendered");
@@ -181,7 +181,7 @@ function App() {
       if (!outputPath) return;
       setProjectMessage("Rendering video…");
       const result = await invoke<string>("export_video", {
-        projectJson, fontPath, outputPath, ffmpegPath, overwrite: true,
+        projectJson, fontPath, outputPath, ffmpegPath, projectPath: projectPath ?? "", overwrite: true,
       });
       setProjectMessage(`Video exported: ${result}`);
     } catch (error) { setProjectMessage(String(error)); }
@@ -214,6 +214,36 @@ function App() {
       color: kind === "Text" ? "#8b7cff" : "#4b9d8d",
     }, ...current]);
     setSelectedLayer(id);
+  };
+
+  const addImageLayer = (asset: MediaAsset) => {
+    if (asset.kind !== "image") return;
+    if (!projectPath) {
+      setProjectMessage("Save the project before adding image layers.");
+      return;
+    }
+    const id = Math.max(0, ...layers.map((layer) => layer.id)) + 1;
+    const next = JSON.parse(projectJson) as typeof initialProject;
+    const imageLayer: ProjectLayer = {
+      kind: "image",
+      id: `image-${Date.now()}-${id}`,
+      source: asset.relative_path,
+      width: Math.max(1, next.composition.width * 0.5),
+      height: Math.max(1, next.composition.height * 0.5),
+      start_seconds: 0,
+      end_seconds: next.composition.duration_seconds,
+      transform: {
+        x: next.composition.width / 2, y: next.composition.height / 2,
+        scale_x: 1, scale_y: 1, rotation_degrees: 0, opacity: 1,
+      },
+      animation: {},
+      blend_mode: "normal",
+    };
+    next.composition.layers.unshift(imageLayer);
+    commitProject(JSON.stringify(next));
+    setLayers((current) => [{ id, name: asset.name, kind: "Image", color: "#d4a85c" }, ...current]);
+    setSelectedLayer(id);
+    setProjectMessage(`Added ${asset.name} to the timeline`);
   };
 
   const updateComposition = (field: "width" | "height" | "fps" | "duration_seconds", value: number) => {
@@ -413,7 +443,7 @@ function App() {
           {activePanel === "media" && <section className="panel-content">
             <div className="section-heading"><span>PROJECT MEDIA · {mediaAssets.length}</span><button type="button" className="small-plus" aria-label="Import media" onClick={importMedia}>+</button></div>
             {!mediaAssets.length ? <div className="empty-media"><div className="upload-icon">↑</div><b>Import your media</b><span>Images, video, audio and fonts are copied into a project asset folder.</span><button type="button" className="outline-button" onClick={importMedia}>Import files</button></div> :
-              <div className="media-list">{mediaAssets.map((asset) => <div className="media-item" key={asset.id}><span className={`media-kind ${asset.kind}`}>{asset.kind === "image" ? "IMG" : asset.kind === "video" ? "VID" : asset.kind === "audio" ? "AUD" : "FNT"}</span><span className="media-meta"><b title={asset.name}>{asset.name}</b><small>{asset.kind.toUpperCase()} · {formatBytes(asset.size_bytes)}</small></span><button type="button" className="media-remove" title={`Remove ${asset.name}`} aria-label={`Remove ${asset.name}`} onClick={() => removeMedia(asset)}>×</button></div>)}</div>}
+              <div className="media-list">{mediaAssets.map((asset) => <div className="media-item" key={asset.id}><span className={`media-kind ${asset.kind}`}>{asset.kind === "image" ? "IMG" : asset.kind === "video" ? "VID" : asset.kind === "audio" ? "AUD" : "FNT"}</span><span className="media-meta"><b title={asset.name}>{asset.name}</b><small>{asset.kind.toUpperCase()} · {formatBytes(asset.size_bytes)}</small></span>{asset.kind === "image" && <button type="button" className="media-add" title={`Add ${asset.name} to timeline`} onClick={() => addImageLayer(asset)}>＋</button>}<button type="button" className="media-remove" title={`Remove ${asset.name}`} aria-label={`Remove ${asset.name}`} onClick={() => removeMedia(asset)}>×</button></div>)}</div>}
             <button type="button" className="outline-button media-import-more" onClick={importMedia}>＋ Import more media</button>
           </section>}
           {activePanel === "effects" && <section className="panel-content"><div className="section-heading">EFFECT LIBRARY</div><p className="muted small">The native effect system is being connected.</p></section>}
