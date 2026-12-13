@@ -1,13 +1,31 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use motion_core::{Layer, Project};
-use motion_renderer::{export_mp4_with_assets, image_dimensions, prefetch_video_frames, render_frame_with_media_cached, render_png_with_media, RenderOptions, VideoFrameCache};
+use motion_renderer::{export_mp4_with_assets_controlled, image_dimensions, prefetch_video_frames, render_frame_with_media_cached, render_png_with_media, RenderOptions, VideoFrameCache};
 use base64::Engine as _;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::State;
+
+#[derive(serde::Serialize, Clone)]
+struct RenderJobSnapshot {
+    id: String, status: String, stage: String, progress: f64,
+    current: u64, total: u64, output_path: String, message: String,
+}
+struct RenderJobManager { snapshot: Option<RenderJobSnapshot>, cancel: Option<Arc<AtomicBool>> }
+impl Default for RenderJobManager {
+    fn default() -> Self { Self { snapshot: None, cancel: None } }
+}
+fn persist_render_job(snapshot: &RenderJobSnapshot) {
+    let path = PathBuf::from(format!("{}.motionjob.json", snapshot.output_path));
+    let temp = PathBuf::from(format!("{}.tmp", path.display()));
+    if let Ok(bytes) = serde_json::to_vec_pretty(snapshot) {
+        if fs::write(&temp, bytes).is_ok() { let _ = fs::rename(temp, path); }
+    }
+}
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 struct MediaAsset {
@@ -368,40 +386,80 @@ fn render_preview(
 }
 
 #[tauri::command]
-async fn export_video(
-    project_json: String,
-    font_path: String,
-    output_path: String,
-    ffmpeg_path: String,
-    project_path: String,
-    overwrite: bool,
+fn start_render_job(
+    project_json: String, font_path: String, output_path: String, ffmpeg_path: String,
+    project_path: String, overwrite: bool,
+    manager: State<'_, Arc<Mutex<RenderJobManager>>>,
 ) -> Result<String, String> {
     let project = parse_valid_project(&project_json)?;
     let font = PathBuf::from(font_path);
     let output = PathBuf::from(output_path);
     let ffmpeg = PathBuf::from(ffmpeg_path);
     let asset_root = PathBuf::from(&project_path).parent().map(PathBuf::from);
-    if !font.is_file() {
-        return Err(format!("Font file does not exist: {}", font.display()));
-    }
-    if !ffmpeg.is_file() {
-        return Err(format!("FFmpeg executable does not exist: {}", ffmpeg.display()));
-    }
-    if output.extension().and_then(|value| value.to_str()) != Some("mp4") {
-        return Err("Video output path must use the .mp4 extension.".into());
-    }
+    if !font.is_file() { return Err(format!("Font file does not exist: {}", font.display())); }
+    if !ffmpeg.is_file() { return Err(format!("FFmpeg executable does not exist: {}", ffmpeg.display())); }
+    if output.extension().and_then(|value| value.to_str()) != Some("mp4") { return Err("Video output path must use the .mp4 extension.".into()); }
+    if output.exists() && !overwrite { return Err(format!("Output already exists: {}", output.display())); }
     if let Some(parent) = output.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)
-                .map_err(|error| format!("Could not create export directory: {error}"))?;
-        }
+        if !parent.as_os_str().is_empty() { fs::create_dir_all(parent).map_err(|error| format!("Could not create export directory: {error}"))?; }
     }
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        export_mp4_with_assets(&project, &font, &output, &ffmpeg, asset_root.as_deref(), RenderOptions::default(), overwrite)
-            .map_err(|error| format!("Video export failed: {error}"))?;
-        Ok::<String, String>(output.to_string_lossy().into_owned())
-    }).await.map_err(|error| format!("Export task failed: {error}"))??;
-    Ok(result)
+    let job_id = format!("render-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis());
+    let total = (project.composition.duration_seconds * project.composition.fps).ceil() as u64;
+    let cancel = Arc::new(AtomicBool::new(false));
+    let initial = RenderJobSnapshot { id: job_id.clone(), status: "queued".into(), stage: "queued".into(),
+        progress: 0.0, current: 0, total, output_path: output.to_string_lossy().into_owned(), message: "Render job queued".into() };
+    {
+        let mut state = manager.lock().map_err(|_| "Render queue is unavailable.".to_string())?;
+        if state.snapshot.as_ref().is_some_and(|job| job.status == "queued" || job.status == "running") {
+            return Err("A render job is already active. Finish or cancel it before starting another.".into());
+        }
+        state.snapshot = Some(initial.clone()); state.cancel = Some(cancel.clone());
+    }
+    persist_render_job(&initial);
+    let shared = manager.inner().clone();
+    std::thread::spawn(move || {
+        let update = |stage: &str, current: u64, total: u64| {
+            if let Ok(mut state) = shared.lock() {
+                if let Some(job) = state.snapshot.as_mut() {
+                    if job.id == job_id {
+                        job.status = "running".into(); job.stage = stage.to_string();
+                        job.current = current; job.total = total;
+                        job.progress = if stage == "encoding" { 0.95 } else if total > 0 { current as f64 / total as f64 * 0.9 } else { 0.0 };
+                        job.message = if stage == "encoding" { "Encoding MP4 with FFmpeg…".into() } else { format!("Rendering frame {current} of {total}") };
+                        persist_render_job(job);
+                    }
+                }
+            }
+        };
+        let result = export_mp4_with_assets_controlled(
+            &project, &font, &output, &ffmpeg, asset_root.as_deref(),
+            RenderOptions::default(), overwrite, update, &|| cancel.load(Ordering::Relaxed),
+        );
+        if let Ok(mut state) = shared.lock() {
+            if let Some(job) = state.snapshot.as_mut() {
+                if job.id == job_id {
+                    match result {
+                        Ok(()) => { job.status="completed".into(); job.stage="completed".into(); job.progress=1.0; job.current=job.total; job.message=format!("Video exported: {}",job.output_path); }
+                        Err(motion_renderer::RenderError::Cancelled) => { job.status="cancelled".into(); job.stage="cancelled".into(); job.message="Render cancelled. Temporary frames were cleaned up.".into(); }
+                        Err(error) => { job.status="failed".into(); job.stage="failed".into(); job.message=error.to_string(); }
+                    }
+                    persist_render_job(job);
+                }
+            }
+        }
+    });
+    Ok(job_id)
+}
+
+#[tauri::command]
+fn render_job_status(manager: State<'_, Arc<Mutex<RenderJobManager>>>) -> Result<Option<RenderJobSnapshot>, String> {
+    Ok(manager.lock().map_err(|_| "Render queue is unavailable.".to_string())?.snapshot.clone())
+}
+
+#[tauri::command]
+fn cancel_render_job(manager: State<'_, Arc<Mutex<RenderJobManager>>>) -> Result<bool, String> {
+    let state = manager.lock().map_err(|_| "Render queue is unavailable.".to_string())?;
+    if let Some(cancel) = &state.cancel { cancel.store(true, Ordering::Relaxed); Ok(true) } else { Ok(false) }
 }
 
 #[tauri::command]
@@ -470,6 +528,7 @@ fn render_preview_frame(
 fn main() {
     tauri::Builder::default()
         .manage(Mutex::new(VideoFrameCache::default()))
+        .manage(Arc::new(Mutex::new(RenderJobManager::default())))
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             engine_status,
@@ -483,7 +542,9 @@ fn main() {
             render_preview,
             render_preview_frame,
             prefetch_preview_video_frames,
-            export_video
+            start_render_job,
+            render_job_status,
+            cancel_render_job
         ])
         .run(tauri::generate_context!())
         .expect("error while running Motion Engine Studio");
