@@ -29,8 +29,8 @@ impl Default for RenderOptions {
 pub enum RenderError {
     #[error("project validation failed: {0}")]
     InvalidProject(#[from] motion_core::ProjectError),
-    #[error("could not read font file: {0}")]
-    FontIo(#[from] std::io::Error),
+    #[error("file operation failed: {0}")]
+    Io(#[from] std::io::Error),
     #[error("font file could not be parsed")]
     InvalidFont,
     #[error("PNG encoding failed: {0}")]
@@ -58,10 +58,22 @@ pub fn render_frame(
         return Err(RenderError::InvalidFrameRate);
     }
 
-    let font_bytes = fs::read(font_path)?;
-    let font = Font::from_bytes(font_bytes, FontSettings::default())
-        .map_err(|_| RenderError::InvalidFont)?;
+    let font = load_font(font_path)?;
+    render_frame_with_font(project, time_seconds, &font, options)
+}
 
+fn load_font(font_path: &Path) -> Result<Font, RenderError> {
+    let font_bytes = fs::read(font_path)?;
+    Font::from_bytes(font_bytes, FontSettings::default())
+        .map_err(|_| RenderError::InvalidFont)
+}
+
+fn render_frame_with_font(
+    project: &Project,
+    time_seconds: f64,
+    font: &Font,
+    options: RenderOptions,
+) -> Result<Vec<u8>, RenderError> {
     let width = project.composition.width as usize;
     let height = project.composition.height as usize;
     let mut pixels = vec![0_u8; width * height * 4];
@@ -106,17 +118,22 @@ pub fn render_png(
     options: RenderOptions,
 ) -> Result<(), RenderError> {
     let pixels = render_frame(project, time_seconds, font_path, options)?;
+    write_png(&pixels, project.composition.width, project.composition.height, output_path)
+}
+
+fn write_png(
+    pixels: &[u8],
+    width: u32,
+    height: u32,
+    output_path: &Path,
+) -> Result<(), RenderError> {
     let file = File::create(output_path)?;
     let writer = BufWriter::new(file);
-    let mut encoder = png::Encoder::new(
-        writer,
-        project.composition.width,
-        project.composition.height,
-    );
+    let mut encoder = png::Encoder::new(writer, width, height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     let mut png_writer = encoder.write_header()?;
-    png_writer.write_image_data(&pixels)?;
+    png_writer.write_image_data(pixels)?;
     Ok(())
 }
 
@@ -142,6 +159,7 @@ pub fn export_mp4(
         return Err(RenderError::OutputExists(output_path.to_path_buf()));
     }
 
+    let font = load_font(font_path)?;
     let temp_dir = TempDir::new()?;
     let frame_count = (project.composition.duration_seconds * project.composition.fps).ceil()
         as u64;
@@ -152,7 +170,8 @@ pub fn export_mp4(
     for frame_index in 0..frame_count {
         let time = frame_index as f64 / project.composition.fps;
         let frame_path = temp_dir.path().join(format!("frame_{frame_index:06}.png"));
-        render_png(project, time, font_path, &frame_path, options)?;
+        let pixels = render_frame_with_font(project, time, &font, options)?;
+        write_png(&pixels, project.composition.width, project.composition.height, &frame_path)?;
     }
 
     let input_pattern = temp_dir.path().join("frame_%06d.png");
