@@ -948,7 +948,8 @@ async fn execute_ai_text_task(
 }
 
 #[tauri::command]
-fn plan_ai_route(app: AppHandle, request: AiRouteRequest) -> Result<motion_ai::AiRouteDecision, String> {
+fn plan_ai_route(app: AppHandle, budget_lock: State<'_, Arc<Mutex<()>>>, request: AiRouteRequest) -> Result<motion_ai::AiRouteDecision, String> {
+    let _guard = budget_lock.lock().map_err(|_| "AI budget lock is unavailable.")?;
     let store = read_ai_provider_store(&app)?;
     route_task(&store, &request).map_err(|error| error.to_string())
 }
@@ -961,9 +962,11 @@ fn list_ai_providers(app: AppHandle) -> Result<Vec<ProviderConfig>, String> {
 #[tauri::command]
 fn save_ai_provider(
     app: AppHandle,
+    budget_lock: State<'_, Arc<Mutex<()>>>,
     mut provider: ProviderConfig,
     api_key: Option<String>,
 ) -> Result<Vec<ProviderConfig>, String> {
+    let _guard = budget_lock.lock().map_err(|_| "AI budget lock is unavailable.")?;
     provider.validate().map_err(|error| error.to_string())?;
     let entry = ai_credential_entry(&provider.id)?;
     if let Some(secret) = api_key {
@@ -979,13 +982,17 @@ fn save_ai_provider(
     }
 
     let mut store = read_ai_provider_store(&app)?;
+    if let Some(existing) = store.providers.iter().find(|item| item.id == provider.id) {
+        provider.monthly_spend_micros = existing.monthly_spend_micros;
+    }
     store.upsert(provider).map_err(|error| error.to_string())?;
     write_ai_provider_store(&app, &store)?;
     Ok(store.providers)
 }
 
 #[tauri::command]
-fn remove_ai_provider(app: AppHandle, provider_id: String) -> Result<Vec<ProviderConfig>, String> {
+fn remove_ai_provider(app: AppHandle, budget_lock: State<'_, Arc<Mutex<()>>>, provider_id: String) -> Result<Vec<ProviderConfig>, String> {
+    let _guard = budget_lock.lock().map_err(|_| "AI budget lock is unavailable.")?;
     let mut store = read_ai_provider_store(&app)?;
     store.remove(&provider_id);
     write_ai_provider_store(&app, &store)?;
