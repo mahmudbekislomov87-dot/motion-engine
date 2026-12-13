@@ -967,7 +967,7 @@ fn preview_ai_edit_plan(project_json: String, plan_json: String) -> Result<AiEdi
                 }
                 let layer_list = project.get_mut("composition").and_then(|value| value.get_mut("layers"))
                     .and_then(|value| value.as_array_mut()).ok_or("Project has no layer list.")?;
-                if layer_list.iter().any(|layer| layer.get("id").and_then(|value| value.as_str()) == Some(&id)) {
+                if layer_list.iter().any(|layer| layer.get("id").and_then(|value| value.as_str()) == Some(id.as_str())) {
                     return Err(format!("AI plan attempted to reuse layer ID: {id}"));
                 }
                 layer_list.push(serde_json::json!({
@@ -989,7 +989,7 @@ fn preview_ai_edit_plan(project_json: String, plan_json: String) -> Result<AiEdi
                 }
                 let layer_list = project.get_mut("composition").and_then(|value| value.get_mut("layers"))
                     .and_then(|value| value.as_array_mut()).ok_or("Project has no layer list.")?;
-                if layer_list.iter().any(|layer| layer.get("id").and_then(|value| value.as_str()) == Some(&id)) {
+                if layer_list.iter().any(|layer| layer.get("id").and_then(|value| value.as_str()) == Some(id.as_str())) {
                     return Err(format!("AI plan attempted to reuse layer ID: {id}"));
                 }
                 layer_list.push(serde_json::json!({
