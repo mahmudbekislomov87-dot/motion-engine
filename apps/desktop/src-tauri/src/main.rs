@@ -885,6 +885,11 @@ enum AiEditOperation {
     },
     SetText { layer_id: String, text: String },
     SetTiming { layer_id: String, start_seconds: f64, end_seconds: f64 },
+    SetMask { layer_id: String, shape: String, x: f64, y: f64, width: f64, height: f64, #[serde(default)] inverted: bool, #[serde(default)] feather: f64 },
+    ClearMask { layer_id: String },
+    SetTrackMatte { layer_id: String, source_layer_id: String, mode: String },
+    ClearTrackMatte { layer_id: String },
+    SetBlendMode { layer_id: String, mode: String },
     SetFill { layer_id: String, fill: String },
     SetEffect { layer_id: String, effect: String, value: f64 },
     SetTransform { layer_id: String, property: String, value: f64 },
@@ -1038,6 +1043,59 @@ fn preview_ai_edit_plan(project_json: String, plan_json: String) -> Result<AiEdi
                 object.insert("start_seconds".into(), serde_json::json!(start_seconds));
                 object.insert("end_seconds".into(), serde_json::json!(end_seconds));
                 changes.push(format!("Set layer {layer_id} timing to {start_seconds:.2}–{end_seconds:.2}s"));
+            }
+            AiEditOperation::SetMask { layer_id, shape, x, y, width, height, inverted, feather } => {
+                if !["rectangle","ellipse"].contains(&shape.as_str()) || !x.is_finite() || !y.is_finite()
+                    || !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0
+                    || width > 16384.0 || height > 16384.0 || x.abs() > 1_000_000.0 || y.abs() > 1_000_000.0
+                    || !feather.is_finite() || !(0.0..=256.0).contains(&feather) {
+                    return Err("AI mask requires a rectangle or ellipse, valid dimensions/position, and feather from 0 to 256.".into());
+                }
+                let layer = ai_plan_layer_mut(&mut project, &layer_id)?;
+                if !["text","shape"].contains(&layer.get("kind").and_then(|value| value.as_str()).unwrap_or("")) {
+                    return Err(format!("Layer {layer_id} does not support geometric masks."));
+                }
+                layer["mask"] = serde_json::json!({"shape":shape,"x":x,"y":y,"width":width,"height":height,"inverted":inverted,"feather":feather});
+                changes.push(format!("Apply {shape} alpha mask to layer {layer_id}"));
+            }
+            AiEditOperation::ClearMask { layer_id } => {
+                let layer = ai_plan_layer_mut(&mut project, &layer_id)?;
+                if !["text","shape"].contains(&layer.get("kind").and_then(|value| value.as_str()).unwrap_or("")) {
+                    return Err(format!("Layer {layer_id} does not support geometric masks."));
+                }
+                layer["mask"] = serde_json::Value::Null;
+                changes.push(format!("Remove alpha mask from layer {layer_id}"));
+            }
+            AiEditOperation::SetTrackMatte { layer_id, source_layer_id, mode } => {
+                if source_layer_id == layer_id || source_layer_id.trim().is_empty()
+                    || !["alpha","alpha_inverted","luma","luma_inverted"].contains(&mode.as_str()) {
+                    return Err("Track matte requires a different source layer and a supported alpha/luma mode.".into());
+                }
+                let layer = ai_plan_layer_mut(&mut project, &layer_id)?;
+                if !["text","shape"].contains(&layer.get("kind").and_then(|value| value.as_str()).unwrap_or("")) {
+                    return Err(format!("Layer {layer_id} does not support track mattes."));
+                }
+                layer["track_matte"] = serde_json::json!({"source_layer_id":source_layer_id,"mode":mode});
+                changes.push(format!("Set {mode} track matte on layer {layer_id} using {source_layer_id}"));
+            }
+            AiEditOperation::ClearTrackMatte { layer_id } => {
+                let layer = ai_plan_layer_mut(&mut project, &layer_id)?;
+                if !["text","shape"].contains(&layer.get("kind").and_then(|value| value.as_str()).unwrap_or("")) {
+                    return Err(format!("Layer {layer_id} does not support track mattes."));
+                }
+                layer["track_matte"] = serde_json::Value::Null;
+                changes.push(format!("Remove track matte from layer {layer_id}"));
+            }
+            AiEditOperation::SetBlendMode { layer_id, mode } => {
+                if !["normal","multiply","screen","add","overlay"].contains(&mode.as_str()) {
+                    return Err("Unsupported blend mode. Use normal, multiply, screen, add, or overlay.".into());
+                }
+                let layer = ai_plan_layer_mut(&mut project, &layer_id)?;
+                if layer.get("kind").and_then(|value| value.as_str()) == Some("audio") {
+                    return Err("Audio layers do not support blend modes.".into());
+                }
+                layer["blend_mode"] = serde_json::Value::String(mode.clone());
+                changes.push(format!("Set {mode} blend mode on layer {layer_id}"));
             }
             AiEditOperation::SetFill { layer_id, fill } => {
                 let color = ai_plan_color(&fill)?;
@@ -1332,6 +1390,32 @@ mod ai_edit_plan_tests {
             "operations":[
                 {"op":"add_text","id":"bad-range","text":"HELLO","font_size":64.0,"fill":"#FFFFFF","start_seconds":0.0,"end_seconds":5.0,"x":100.0,"y":100.0},
                 {"op":"set_timing","layer_id":"bad-range","start_seconds":8.0,"end_seconds":8.0}
+            ]
+        });
+        assert!(preview_ai_edit_plan(empty_project(), invalid.to_string()).is_err());
+    }
+
+    #[test]
+    fn previews_masks_mattes_and_blend_modes_with_validation() {
+        let plan = serde_json::json!({
+            "version":1,"summary":"Add alpha mask and matte compositing",
+            "operations":[
+                {"op":"add_shape","id":"matte-source","shape":"ellipse","width":300.0,"height":300.0,"fill":"#FFFFFF","start_seconds":0.0,"end_seconds":5.0,"x":200.0,"y":200.0},
+                {"op":"add_text","id":"matte-target","text":"MASKED","font_size":64.0,"fill":"#FFFFFF","start_seconds":0.0,"end_seconds":5.0,"x":200.0,"y":200.0},
+                {"op":"set_mask","layer_id":"matte-target","shape":"ellipse","x":0.0,"y":0.0,"width":240.0,"height":160.0,"inverted":false,"feather":12.0},
+                {"op":"set_track_matte","layer_id":"matte-target","source_layer_id":"matte-source","mode":"luma"},
+                {"op":"set_blend_mode","layer_id":"matte-target","mode":"screen"}
+            ]
+        });
+        let preview = preview_ai_edit_plan(empty_project(), plan.to_string()).unwrap();
+        let project: Project = serde_json::from_str(&preview.project_json).unwrap();
+        project.validate().unwrap();
+        assert_eq!(preview.changes.len(), 5);
+        let invalid = serde_json::json!({
+            "version":1,"summary":"Invalid matte",
+            "operations":[
+                {"op":"add_text","id":"self-matte","text":"X","font_size":40.0,"fill":"#FFFFFF","start_seconds":0.0,"end_seconds":4.0,"x":10.0,"y":10.0},
+                {"op":"set_track_matte","layer_id":"self-matte","source_layer_id":"self-matte","mode":"alpha"}
             ]
         });
         assert!(preview_ai_edit_plan(empty_project(), invalid.to_string()).is_err());
