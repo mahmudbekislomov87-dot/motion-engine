@@ -844,6 +844,9 @@ where
 
     if is_cancelled() { return Err(RenderError::Cancelled); }
     progress("encoding", 0, frame_count);
+    let output_stem = output_path.file_stem().and_then(|value| value.to_str()).unwrap_or("motion-export");
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let temp_output = output_path.with_file_name(format!("{output_stem}.rendering-{nonce}.mp4"));
     let input_pattern = temp_dir.path().join("frame_%06d.png");
     let mut command = Command::new(ffmpeg_path);
     command.arg(if overwrite { "-y" } else { "-n" })
@@ -867,7 +870,7 @@ where
         .arg("-c:v").arg("libx264")
         .arg("-pix_fmt").arg("yuv420p")
         .arg("-movflags").arg("+faststart")
-        .arg(output_path)
+        .arg(&temp_output)
         .stdout(Stdio::null())
         .stderr(Stdio::null());
 
@@ -876,7 +879,7 @@ where
         if is_cancelled() {
             let _ = child.kill();
             let _ = child.wait();
-            let _ = fs::remove_file(output_path);
+            let _ = fs::remove_file(&temp_output);
             return Err(RenderError::Cancelled);
         }
         match child.try_wait().map_err(RenderError::FfmpegStart)? {
@@ -888,6 +891,14 @@ where
             }
         }
     }
+    if output_path.exists() {
+        if !overwrite {
+            let _ = fs::remove_file(&temp_output);
+            return Err(RenderError::OutputExists(output_path.to_path_buf()));
+        }
+        fs::remove_file(output_path)?;
+    }
+    fs::rename(&temp_output, output_path)?;
     progress("completed", frame_count, frame_count);
     Ok(())
 }
