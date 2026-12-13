@@ -13,6 +13,13 @@ use std::process::Command;
 use tempfile::TempDir;
 use thiserror::Error;
 
+#[derive(Debug, Clone)]
+struct DecodedImage {
+    width: usize,
+    height: usize,
+    rgba: Vec<u8>,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct RenderOptions {
     pub background: Color,
@@ -50,6 +57,47 @@ pub enum RenderError {
     Image(String),
 }
 
+fn load_image_assets(
+    project: &Project,
+    asset_root: Option<&Path>,
+) -> Result<HashMap<String, DecodedImage>, RenderError> {
+    let image_layers = project.composition.layers.iter().filter_map(|layer| {
+        if let Layer::Image(image) = layer { Some(image) } else { None }
+    }).collect::<Vec<_>>();
+    if image_layers.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let root = asset_root.ok_or_else(|| RenderError::Image(
+        "project folder is required to resolve image layer assets".into(),
+    ))?.canonicalize().map_err(|error| RenderError::Image(format!("project asset root: {error}")))?;
+    let mut cache = HashMap::new();
+    for layer in image_layers {
+        if cache.contains_key(&layer.source) {
+            continue;
+        }
+        let path = root.join(&layer.source).canonicalize()
+            .map_err(|error| RenderError::Image(format!("{} ({error})", layer.source)))?;
+        if !path.starts_with(&root) {
+            return Err(RenderError::Image("image asset resolves outside the project folder".into()));
+        }
+        let decoded = image::open(&path)
+            .map_err(|error| RenderError::Image(format!("{} ({error})", path.display())))?
+            .to_rgba8();
+        let (width, height) = decoded.dimensions();
+        let pixel_count = (width as usize).checked_mul(height as usize)
+            .ok_or(RenderError::FrameTooLarge)?;
+        if width == 0 || height == 0 || pixel_count > 40_000_000 {
+            return Err(RenderError::FrameTooLarge);
+        }
+        cache.insert(layer.source.clone(), DecodedImage {
+            width: width as usize,
+            height: height as usize,
+            rgba: decoded.into_raw(),
+        });
+    }
+    Ok(cache)
+}
+
 /// Render one composition frame to RGBA8 pixels. The returned buffer is
 /// row-major and contains width * height * 4 bytes.
 pub fn render_frame(
@@ -66,7 +114,7 @@ pub fn render_frame_with_assets(
     project: &Project,
     time_seconds: f64,
     font_path: &Path,
-    asset_root: Option<&Path>,
+    image_cache: &HashMap<String, DecodedImage>,
     options: RenderOptions,
 ) -> Result<Vec<u8>, RenderError> {
     project.validate()?;
@@ -74,7 +122,8 @@ pub fn render_frame_with_assets(
         return Err(RenderError::InvalidFrameRate);
     }
     let font = load_font(font_path)?;
-    render_frame_with_font(project, time_seconds, &font, asset_root, options)
+    let image_cache = load_image_assets(project, asset_root)?;
+    render_frame_with_font(project, time_seconds, &font, &image_cache, options)
 }
 
 fn load_font(font_path: &Path) -> Result<Font, RenderError> {
@@ -117,7 +166,7 @@ fn render_frame_with_font(
     for source_id in &matte_source_ids {
         if let Some(source_layer) = project.composition.layers.iter().find(|layer| layer_id(layer) == *source_id) {
             let source_pixels = if layer_is_active(source_layer, time_seconds) {
-                render_layer_pixels(source_layer, time_seconds, font, asset_root, width, height, byte_count)?
+                render_layer_pixels(source_layer, time_seconds, font, image_cache, width, height, byte_count)?
             } else {
                 vec![0_u8; byte_count]
             };
@@ -130,7 +179,7 @@ fn render_frame_with_font(
             continue;
         }
         let mut layer_pixels = render_layer_pixels(
-            layer, time_seconds, font, asset_root, width, height, byte_count,
+            layer, time_seconds, font, image_cache, width, height, byte_count,
         )?;
         let matte = layer_track_matte(layer);
         if let Some(matte) = matte {
@@ -186,7 +235,7 @@ fn render_layer_pixels(
     layer: &Layer,
     time_seconds: f64,
     font: &Font,
-    asset_root: Option<&Path>,
+    image_cache: &HashMap<String, DecodedImage>,
     width: usize,
     height: usize,
     byte_count: usize,
@@ -213,23 +262,12 @@ fn render_layer_pixels(
             );
         }
         Layer::Image(image) => {
-            let root = asset_root.ok_or_else(|| RenderError::Image(
-                "project folder is required to resolve image layer assets".into(),
-            ))?;
-            let image_path = root.join(&image.source);
-            let decoded = image::open(&image_path)
-                .map_err(|error| RenderError::Image(format!("{} ({error})", image_path.display())))?
-                .to_rgba8();
-            let (source_width, source_height) = decoded.dimensions();
-            let source_pixels = (source_width as usize).checked_mul(source_height as usize)
-                .ok_or(RenderError::FrameTooLarge)?;
-            if source_width == 0 || source_height == 0 || source_pixels > 40_000_000 {
-                return Err(RenderError::FrameTooLarge);
-            }
+            let decoded = image_cache.get(&image.source)
+                .ok_or_else(|| RenderError::Image(format!("image asset was not loaded: {}", image.source)))?;
             let transform = image.animation.evaluate(time_seconds, image.transform);
             draw_image(
-                &mut pixels, width, height, decoded.as_raw(),
-                source_width as usize, source_height as usize,
+                &mut pixels, width, height, &decoded.rgba,
+                decoded.width, decoded.height,
                 image.width, image.height, transform, image.blend_mode,
             );
         }
@@ -367,6 +405,7 @@ pub fn export_mp4_with_assets(
     }
 
     let font = load_font(font_path)?;
+    let image_cache = load_image_assets(project, asset_root)?;
     let temp_dir = TempDir::new()?;
     let frame_count = (project.composition.duration_seconds * project.composition.fps).ceil()
         as u64;
@@ -377,7 +416,7 @@ pub fn export_mp4_with_assets(
     for frame_index in 0..frame_count {
         let time = frame_index as f64 / project.composition.fps;
         let frame_path = temp_dir.path().join(format!("frame_{frame_index:06}.png"));
-        let pixels = render_frame_with_font(project, time, &font, asset_root, options)?;
+        let pixels = render_frame_with_font(project, time, &font, &image_cache, options)?;
         write_png(&pixels, project.composition.width, project.composition.height, &frame_path)?;
     }
 
