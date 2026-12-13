@@ -216,6 +216,21 @@ function App() {
     setSelectedLayer(id);
   };
 
+  const updateComposition = (field: "width" | "height" | "fps" | "duration_seconds", value: number) => {
+    if (!Number.isFinite(value)) return;
+    const next = JSON.parse(projectJson) as typeof initialProject;
+    if (field === "width" || field === "height") {
+      next.composition[field] = Math.round(Math.min(8192, Math.max(16, value)));
+    } else if (field === "fps") {
+      next.composition.fps = Math.min(240, Math.max(1, value));
+    } else {
+      next.composition.duration_seconds = Math.min(3600, Math.max(0.1, value));
+    }
+    commitProject(JSON.stringify(next));
+    if (field === "duration_seconds") setPreviewTime((time) => Math.min(time, next.composition.duration_seconds));
+    setProjectMessage("Composition settings updated");
+  };
+
   const updateSelectedTransform = (field: TransformKey, value: number) => {
     if (!Number.isFinite(value) || selectedIndex < 0) return;
     const next = JSON.parse(projectJson) as typeof initialProject;
@@ -421,7 +436,7 @@ function App() {
           <div className="transport">
             <div className="transport-buttons">
               <button type="button" aria-label="Go to start" onClick={() => { setPlaying(false); setPreviewTime(0); }}>|◀</button>
-              <button type="button" className="play-button" aria-label={playing ? "Pause" : "Move playhead"} onClick={() => setPlaying((value) => !value)}>{playing ? "Ⅱ" : "▶"}</button>
+              <button type="button" className="play-button" aria-label={playing ? "Pause playhead movement" : "Move playhead (frame preview not connected)"} title="Moves the playhead only; continuous frame rendering is not connected yet" onClick={() => setPlaying((value) => !value)}>{playing ? "Ⅱ" : "▶"}</button>
               <button type="button" aria-label="Go to end" onClick={() => { setPlaying(false); setPreviewTime(Math.max(0, duration - 1 / 30)); }}>▶|</button>
             </div>
             <span className="timecode">{previewTime.toFixed(2)}s</span><span className="muted">{document.composition.fps} FPS · playhead</span>
@@ -463,6 +478,13 @@ function App() {
         <aside className="right-panel">
           <div className="inspector-header"><span>INSPECTOR</span><button type="button" className="icon-button" onClick={() => setAssistantOpen((open) => !open)} title="Toggle AI assistant">✦</button></div>
           <div className="inspector-content">
+            <div className="section-heading">COMPOSITION</div>
+            <div className="property-grid composition-grid">
+              <label>Width<input type="number" min="16" max="8192" step="1" value={document.composition.width} onChange={(event) => updateComposition("width", Number(event.target.value))} /></label>
+              <label>Height<input type="number" min="16" max="8192" step="1" value={document.composition.height} onChange={(event) => updateComposition("height", Number(event.target.value))} /></label>
+              <label>Frame rate<input type="number" min="1" max="240" step="1" value={document.composition.fps} onChange={(event) => updateComposition("fps", Number(event.target.value))} /></label>
+              <label>Duration (s)<input type="number" min="0.1" max="3600" step="0.1" value={document.composition.duration_seconds} onChange={(event) => updateComposition("duration_seconds", Number(event.target.value))} /></label>
+            </div>
             {selectedProjectLayer && <>
               <div className="section-heading">LAYER</div>
               <input aria-label="Layer text" value={selectedProjectLayer.kind === "text" ? String(selectedProjectLayer.text ?? "") : (layers.find((layer) => layer.id === selectedLayer)?.name ?? "Shape layer")} onChange={(event) => updateSelectedText(event.target.value)} disabled={selectedProjectLayer.kind !== "text"} />
