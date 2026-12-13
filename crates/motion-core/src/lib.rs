@@ -679,6 +679,7 @@ mod tests {
             end_seconds: 5.0,
             transform: Transform::default(),
             animation: TransformAnimation::default(),
+            motion_path: None,
         }));
         assert_eq!(project.validate(), Ok(()));
     }
@@ -703,6 +704,81 @@ mod tests {
             animation: TransformAnimation::default(),
         }));
         assert_eq!(project.validate(), Err(ProjectError::InvalidGradientAngle));
+    }
+
+    #[test]
+    fn evaluates_cubic_bezier_motion_path() {
+        let path = BezierMotionPath {
+            segments: vec![BezierSegment {
+                start_seconds: 0.0,
+                end_seconds: 2.0,
+                start: PathPoint { x: 0.0, y: 0.0 },
+                control1: PathPoint { x: 0.0, y: 100.0 },
+                control2: PathPoint { x: 100.0, y: 100.0 },
+                end: PathPoint { x: 100.0, y: 0.0 },
+                easing: Easing::Linear,
+            }],
+        };
+        let middle = path.evaluate(1.0).unwrap();
+        assert!((middle.x - 50.0).abs() < 1e-9);
+        assert!((middle.y - 75.0).abs() < 1e-9);
+        assert_eq!(path.evaluate(-1.0).unwrap().x, 0.0);
+        assert_eq!(path.evaluate(3.0).unwrap().x, 100.0);
+    }
+
+    #[test]
+    fn motion_path_overrides_transform_position_but_keeps_other_channels() {
+        let mut project = sample_project();
+        if let Layer::Text(layer) = &mut project.composition.layers[0] {
+            layer.motion_path = Some(BezierMotionPath {
+                segments: vec![BezierSegment {
+                    start_seconds: 0.0,
+                    end_seconds: 2.0,
+                    start: PathPoint { x: 10.0, y: 20.0 },
+                    control1: PathPoint { x: 20.0, y: 20.0 },
+                    control2: PathPoint { x: 80.0, y: 20.0 },
+                    end: PathPoint { x: 90.0, y: 20.0 },
+                    easing: Easing::Linear,
+                }],
+            });
+        }
+        let transform = project.evaluate_layer_transform("title-1", 1.0).unwrap();
+        assert!((transform.x - 50.0).abs() < 1e-9);
+        assert!((transform.y - 20.0).abs() < 1e-9);
+        assert_eq!(transform.opacity, 1.0);
+    }
+
+    #[test]
+    fn rejects_discontinuous_bezier_segments() {
+        let mut project = sample_project();
+        if let Layer::Text(layer) = &mut project.composition.layers[0] {
+            layer.motion_path = Some(BezierMotionPath {
+                segments: vec![
+                    BezierSegment {
+                        start_seconds: 0.0,
+                        end_seconds: 1.0,
+                        start: PathPoint { x: 0.0, y: 0.0 },
+                        control1: PathPoint { x: 1.0, y: 1.0 },
+                        control2: PathPoint { x: 2.0, y: 1.0 },
+                        end: PathPoint { x: 3.0, y: 0.0 },
+                        easing: Easing::Linear,
+                    },
+                    BezierSegment {
+                        start_seconds: 1.0,
+                        end_seconds: 2.0,
+                        start: PathPoint { x: 5.0, y: 0.0 },
+                        control1: PathPoint { x: 6.0, y: 1.0 },
+                        control2: PathPoint { x: 7.0, y: 1.0 },
+                        end: PathPoint { x: 8.0, y: 0.0 },
+                        easing: Easing::Linear,
+                    },
+                ],
+            });
+        }
+        assert_eq!(
+            project.validate(),
+            Err(ProjectError::DiscontinuousMotionPath)
+        );
     }
 
     #[test]
