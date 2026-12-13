@@ -101,7 +101,9 @@ impl ProviderConfig {
             return Err(AiConfigError::NoModels);
         }
         for model in &self.models {
-            if model.id.trim().is_empty() || model.id.len() > 160 {
+            if model.id.trim().is_empty() || model.id.len() > 160
+                || !model.id.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == '.')
+            {
                 return Err(AiConfigError::InvalidModelId);
             }
             if model.capabilities.is_empty() {
@@ -113,7 +115,9 @@ impl ProviderConfig {
 }
 
 fn validate_endpoint(endpoint: &str) -> Result<(), AiConfigError> {
-    if endpoint.len() > 2048 || endpoint.chars().any(char::is_control) || endpoint.chars().any(char::is_whitespace) {
+    if endpoint.len() > 2048 || endpoint.contains('?') || endpoint.contains('#')
+        || endpoint.chars().any(char::is_control) || endpoint.chars().any(char::is_whitespace)
+    {
         return Err(AiConfigError::InvalidEndpoint);
     }
     let lower = endpoint.to_ascii_lowercase();
@@ -370,7 +374,7 @@ pub fn build_provider_http_request(
     prompt: &str,
     api_key: &str,
 ) -> Result<ProviderHttpRequest, ProviderProtocolError> {
-    if !provider.enabled || !provider.credential_configured {
+    if provider.validate().is_err() || !provider.enabled || !provider.credential_configured {
         return Err(ProviderProtocolError::ProviderNotReady);
     }
     if prompt.trim().is_empty() || prompt.chars().count() > 1_000_000 {
@@ -381,7 +385,7 @@ pub fn build_provider_http_request(
     }
     let model = provider.models.iter().find(|item| item.id == model_id && item.enabled)
         .ok_or(ProviderProtocolError::UnknownModel)?;
-    if !model.pricing_configured {
+    if !model.pricing_configured || (model.input_price_micros_per_million > 0 || model.output_price_micros_per_million > 0) && !provider.paid_requests_approved {
         return Err(ProviderProtocolError::ProviderNotReady);
     }
 
