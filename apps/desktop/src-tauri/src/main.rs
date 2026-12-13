@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use motion_core::{Layer, Project};
-use motion_renderer::{export_mp4_with_assets, render_frame_with_assets, render_png_with_assets, RenderOptions};
+use motion_renderer::{export_mp4_with_assets, image_dimensions, render_frame_with_assets, render_png_with_assets, RenderOptions};
 use base64::Engine as _;
 use std::fs;
 use std::path::PathBuf;
@@ -13,6 +13,10 @@ struct MediaAsset {
     relative_path: String,
     kind: String,
     size_bytes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pixel_width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pixel_height: Option<u32>,
 }
 
 fn media_folder(project_path: &str) -> Result<PathBuf, String> {
@@ -60,6 +64,9 @@ fn import_project_media(file_paths: Vec<String>, project_path: String) -> Result
         if metadata.len() > 2 * 1024 * 1024 * 1024 {
             return Err(format!("Media file exceeds the 2 GB import limit: {}", source.display()));
         }
+        let dimensions = if kind == "image" {
+            Some(image_dimensions(&source).map_err(|error| format!("Invalid image {}: {error}", source.display()))?)
+        } else { None };
         let original_name = source.file_name().and_then(|value| value.to_str()).unwrap_or("media");
         let safe_stem = source.file_stem().and_then(|value| value.to_str()).unwrap_or("media")
             .chars().map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' })
@@ -75,6 +82,8 @@ fn import_project_media(file_paths: Vec<String>, project_path: String) -> Result
                 .and_then(|value| value.to_str()).unwrap_or("project"), unique),
             kind: kind.to_string(),
             size_bytes: metadata.len(),
+            pixel_width: dimensions.map(|value| value.0),
+            pixel_height: dimensions.map(|value| value.1),
         });
     }
     let manifest = serde_json::to_vec_pretty(&assets)
