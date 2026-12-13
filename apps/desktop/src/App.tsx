@@ -9,6 +9,12 @@ type TransformKey = "x" | "y" | "scale_x" | "scale_y" | "rotation_degrees" | "op
 type ProjectLayer = Record<string, any> & { kind: "text" | "shape" | "image" | "video" | "audio"; transform?: Record<string, number> };
 type MediaAsset = { id: string; name: string; relative_path: string; kind: "image" | "video" | "audio" | "font"; size_bytes: number; pixel_width?: number; pixel_height?: number; duration_seconds?: number };
 type RenderJob = { id: string; status: "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted"; stage: string; progress: number; current: number; total: number; output_path: string; message: string };
+type AiProviderKind = "gemini" | "anthropic" | "open_ai_compatible";
+type AiCapability = "text" | "vision" | "structured_output" | "tool_use" | "long_context";
+type AiModel = { id: string; enabled: boolean; capabilities: AiCapability[]; input_price_micros_per_million: number; output_price_micros_per_million: number };
+type AiProvider = { id: string; kind: AiProviderKind; display_name: string; endpoint: string | null; enabled: boolean; priority: number; allow_fallback: boolean; paid_requests_approved: boolean; monthly_budget_micros: number | null; monthly_spend_micros: number; credential_configured: boolean; models: AiModel[] };
+const AI_CAPABILITIES: AiCapability[] = ["text", "vision", "structured_output", "tool_use", "long_context"];
+
 
 const initialProject = {
   schema_version: "0.2",
@@ -22,6 +28,25 @@ function App() {
   const [selectedLayer, setSelectedLayer] = useState(0);
   const [assistantOpen, setAssistantOpen] = useState(true);
   const [prompt, setPrompt] = useState("");
+  const [aiProviders, setAiProviders] = useState<AiProvider[]>([]);
+  const [providerSettingsOpen, setProviderSettingsOpen] = useState(false);
+  const [providerId, setProviderId] = useState("gemini-main");
+  const [providerKind, setProviderKind] = useState<AiProviderKind>("gemini");
+  const [providerName, setProviderName] = useState("Google Gemini");
+  const [providerEndpoint, setProviderEndpoint] = useState("");
+  const [providerModel, setProviderModel] = useState("");
+  const [providerApiKey, setProviderApiKey] = useState("");
+  const [providerCapabilities, setProviderCapabilities] = useState<AiCapability[]>(["text", "structured_output"]);
+  const [providerPriority, setProviderPriority] = useState("1");
+  const [providerInputPrice, setProviderInputPrice] = useState("0");
+  const [providerOutputPrice, setProviderOutputPrice] = useState("0");
+  const [providerMonthlyBudget, setProviderMonthlyBudget] = useState("0");
+  const [providerEnabled, setProviderEnabled] = useState(true);
+  const [providerPaidApproved, setProviderPaidApproved] = useState(false);
+  const [providerFallback, setProviderFallback] = useState(false);
+  const [providerMessage, setProviderMessage] = useState("");
+  const [providerBusy, setProviderBusy] = useState(false);
+
   const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null);
   const [bridgeError, setBridgeError] = useState(false);
   const [projectJson, setProjectJson] = useState(JSON.stringify(initialProject));
@@ -62,6 +87,12 @@ function App() {
   }, [selectedProjectLayer]);
 
   useEffect(() => {
+    void invoke<AiProvider[]>("list_ai_providers")
+      .then(setAiProviders)
+      .catch((error) => setProviderMessage(`Provider settings unavailable: ${String(error)}`));
+  }, []);
+
+  useEffect(() => {
     if (!projectPath) return;
     void invoke<RenderJob[]>("restore_render_queue", { projectPath }).then(setRenderJobs)
       .catch((error) => setProjectMessage(`Could not restore render queue: ${String(error)}`));
@@ -94,6 +125,71 @@ function App() {
       setRenderJobs(await invoke<RenderJob[]>("list_render_jobs"));
       setProjectMessage(`Render requeued from frame 1: ${nextId}`);
     } catch (error) { setProjectMessage(String(error)); }
+  };
+
+
+  const resetProviderForm = () => {
+    setProviderId("gemini-main"); setProviderKind("gemini"); setProviderName("Google Gemini");
+    setProviderEndpoint(""); setProviderModel(""); setProviderApiKey("");
+    setProviderCapabilities(["text", "structured_output"]); setProviderPriority("1");
+    setProviderInputPrice("0"); setProviderOutputPrice("0"); setProviderMonthlyBudget("0");
+    setProviderEnabled(true); setProviderPaidApproved(false); setProviderFallback(false);
+  };
+
+  const editProvider = (provider: AiProvider) => {
+    setProviderId(provider.id); setProviderKind(provider.kind); setProviderName(provider.display_name);
+    setProviderEndpoint(provider.endpoint ?? ""); setProviderModel(provider.models[0]?.id ?? "");
+    setProviderApiKey(""); setProviderCapabilities(provider.models[0]?.capabilities ?? ["text"]);
+    setProviderPriority(String(provider.priority));
+    setProviderInputPrice(String((provider.models[0]?.input_price_micros_per_million ?? 0) / 1_000_000));
+    setProviderOutputPrice(String((provider.models[0]?.output_price_micros_per_million ?? 0) / 1_000_000));
+    setProviderMonthlyBudget(provider.monthly_budget_micros == null ? "" : String(provider.monthly_budget_micros / 1_000_000));
+    setProviderEnabled(provider.enabled); setProviderPaidApproved(provider.paid_requests_approved);
+    setProviderFallback(provider.allow_fallback);
+  };
+
+  const saveProvider = async () => {
+    const modelId = providerModel.trim();
+    if (!providerId.trim() || !providerName.trim() || !modelId) {
+      setProviderMessage("Provider ID, display name, and model ID are required."); return;
+    }
+    if (providerKind === "open_ai_compatible" && !providerEndpoint.trim()) {
+      setProviderMessage("Enter an HTTPS endpoint for this OpenAI-compatible provider."); return;
+    }
+    const numberOrZero = (value: string) => Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : 0;
+    const existing = aiProviders.find((item) => item.id === providerId.trim());
+    const provider: AiProvider = {
+      id: providerId.trim(), kind: providerKind, display_name: providerName.trim(),
+      endpoint: providerKind === "open_ai_compatible" ? providerEndpoint.trim() : null,
+      enabled: providerEnabled, priority: Math.max(0, Math.min(255, Math.round(numberOrZero(providerPriority)))),
+      allow_fallback: providerFallback, paid_requests_approved: providerPaidApproved,
+      monthly_budget_micros: providerMonthlyBudget.trim() === "" ? null : Math.round(numberOrZero(providerMonthlyBudget) * 1_000_000),
+      monthly_spend_micros: existing?.monthly_spend_micros ?? 0,
+      credential_configured: existing?.credential_configured ?? false,
+      models: [{
+        id: modelId, enabled: true, capabilities: providerCapabilities,
+        input_price_micros_per_million: Math.round(numberOrZero(providerInputPrice) * 1_000_000),
+        output_price_micros_per_million: Math.round(numberOrZero(providerOutputPrice) * 1_000_000),
+      }],
+    };
+    setProviderBusy(true); setProviderMessage("");
+    try {
+      const providers = await invoke<AiProvider[]>("save_ai_provider", { provider, apiKey: providerApiKey.trim() || null });
+      setAiProviders(providers); setProviderApiKey("");
+      setProviderMessage("Provider settings saved. The API key, if supplied, is stored in the operating-system credential store.");
+    } catch (error) { setProviderMessage(String(error)); }
+    finally { setProviderBusy(false); }
+  };
+
+  const deleteProvider = async (id: string) => {
+    setProviderBusy(true);
+    try {
+      const providers = await invoke<AiProvider[]>("remove_ai_provider", { providerId: id });
+      setAiProviders(providers);
+      if (providerId === id) resetProviderForm();
+      setProviderMessage("Provider and its saved credential were removed.");
+    } catch (error) { setProviderMessage(String(error)); }
+    finally { setProviderBusy(false); }
   };
 
   const commitProject = (next: string) => {
@@ -877,7 +973,37 @@ function App() {
             <p className="muted small">{selectedProjectLayer ? "Changes apply to the selected layer." : "Select a layer to edit its properties."}</p>
             {(selectedProjectLayer?.kind === "text" || selectedProjectLayer?.kind === "shape") && <><div className="section-heading effects-heading">LAYER EFFECTS</div><div className="property-grid"><label>Gaussian blur<input type="number" min="0" max="64" step="0.5" value={Number(selectedProjectLayer.blur_radius ?? 0)} onChange={(event) => updateSelectedEffect("blur_radius", Number(event.target.value))} /></label><label>Outer glow<input type="number" min="0" max="64" step="0.5" value={Number(selectedProjectLayer.glow_radius ?? 0)} onChange={(event) => updateSelectedEffect("glow_radius", Number(event.target.value))} /></label></div></>}
           </div>
-          {assistantOpen && <div className="assistant-panel"><div className="assistant-title"><span className="sparkle">✦</span><b>AI Assistant</b><span className="beta">PREVIEW</span></div><p>AI provider connections are not implemented yet.</p><div className="assistant-prompt"><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe the motion design you want..." /><button type="button" disabled={!prompt.trim()} title="AI actions are not available yet">↑</button></div><button type="button" className="provider-button" disabled>Configure AI providers <span>→</span></button></div>}
+          {assistantOpen && <div className="assistant-panel"><div className="assistant-title"><span className="sparkle">✦</span><b>AI Assistant</b><span className="beta">PREVIEW</span></div><p>AI provider connections are not implemented yet.</p><div className="assistant-prompt"><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe the motion design you want..." /><button type="button" disabled={!prompt.trim()} title="AI actions are not available yet">↑</button></div><button type="button" className="provider-button" onClick={() => setProviderSettingsOpen((open) => !open)}>{providerSettingsOpen ? "Hide provider settings" : "Configure AI providers"} <span>{providerSettingsOpen ? "−" : "→"}</span></button>
+            {providerSettingsOpen && <div className="provider-settings">
+              <div className="provider-settings-heading">CONNECTED PROVIDERS <span>{aiProviders.length}</span></div>
+              {aiProviders.length === 0 ? <p className="provider-empty">No providers configured yet.</p> : aiProviders.map((provider) => <div className="provider-row" key={provider.id}>
+                <div className="provider-row-info"><b>{provider.display_name}</b><small>{provider.kind.replaceAll("_", " ")} · {provider.models[0]?.id ?? "No model"} · {provider.credential_configured ? "Key saved" : "No key"}</small></div>
+                <button type="button" onClick={() => editProvider(provider)}>Edit</button>
+                <button type="button" className="provider-remove" onClick={() => void deleteProvider(provider.id)} disabled={providerBusy}>×</button>
+              </div>)}
+              <div className="provider-form">
+                <div className="provider-settings-heading">{aiProviders.some((item) => item.id === providerId) ? "EDIT PROVIDER" : "ADD PROVIDER"}</div>
+                <label>Provider type<select value={providerKind} onChange={(event) => { const kind = event.target.value as AiProviderKind; setProviderKind(kind); if (kind === "gemini") setProviderName("Google Gemini"); else if (kind === "anthropic") setProviderName("Anthropic Claude"); else setProviderName("OpenAI-compatible"); }}><option value="gemini">Google Gemini</option><option value="anthropic">Anthropic Claude</option><option value="open_ai_compatible">OpenAI-compatible endpoint</option></select></label>
+                <label>Provider ID<input value={providerId} onChange={(event) => setProviderId(event.target.value)} placeholder="e.g. gemini-main" /></label>
+                <label>Display name<input value={providerName} onChange={(event) => setProviderName(event.target.value)} /></label>
+                {providerKind === "open_ai_compatible" && <label>HTTPS endpoint<input value={providerEndpoint} onChange={(event) => setProviderEndpoint(event.target.value)} placeholder="https://api.example.com/v1" /></label>}
+                <label>Model ID<input value={providerModel} onChange={(event) => setProviderModel(event.target.value)} placeholder="Enter the exact model ID from provider" /></label>
+                <label>API key<input type="password" autoComplete="off" value={providerApiKey} onChange={(event) => setProviderApiKey(event.target.value)} placeholder={aiProviders.find((item) => item.id === providerId)?.credential_configured ? "Saved securely; leave blank to keep" : "Paste API key (stored in OS credential vault)"} /></label>
+                <div className="provider-capabilities"><span>MODEL CAPABILITIES</span>{AI_CAPABILITIES.map((capability) => <label key={capability}><input type="checkbox" checked={providerCapabilities.includes(capability)} onChange={(event) => setProviderCapabilities((current) => event.target.checked ? [...current, capability] : current.filter((item) => item !== capability))} />{capability.replaceAll("_", " ")}</label>)}</div>
+                <div className="provider-grid">
+                  <label>Priority<input type="number" min="0" max="255" value={providerPriority} onChange={(event) => setProviderPriority(event.target.value)} /></label>
+                  <label>Input USD / 1M tokens<input type="number" min="0" step="0.000001" value={providerInputPrice} onChange={(event) => setProviderInputPrice(event.target.value)} /></label>
+                  <label>Output USD / 1M tokens<input type="number" min="0" step="0.000001" value={providerOutputPrice} onChange={(event) => setProviderOutputPrice(event.target.value)} /></label>
+                  <label>Monthly budget USD<input type="number" min="0" step="0.01" value={providerMonthlyBudget} onChange={(event) => setProviderMonthlyBudget(event.target.value)} placeholder="0 = block paid use" /></label>
+                </div>
+                <label className="provider-toggle"><input type="checkbox" checked={providerEnabled} onChange={(event) => setProviderEnabled(event.target.checked)} />Enable provider</label>
+                <label className="provider-toggle"><input type="checkbox" checked={providerPaidApproved} onChange={(event) => setProviderPaidApproved(event.target.checked)} />I approve paid API requests to this provider</label>
+                <label className="provider-toggle"><input type="checkbox" checked={providerFallback} onChange={(event) => setProviderFallback(event.target.checked)} />Allow as automatic fallback (when permitted)</label>
+                <div className="provider-form-actions"><button type="button" onClick={() => void saveProvider()} disabled={providerBusy}>Save provider</button><button type="button" className="provider-secondary" onClick={resetProviderForm}>Clear form</button></div>
+                {providerMessage && <p className="provider-message">{providerMessage}</p>}
+                <p className="provider-security-note">API keys are stored in the operating-system credential vault, not in project files. No AI request is sent by this settings screen. Provider HTTP adapters are the next implementation step.</p>
+              </div>
+            </div>}</div>}
         </aside>
       </div>
       <footer className="statusbar"><span>{projectMessage || (engineStatus?.available ? `${engineStatus.name} connected · ${engineStatus.renderer} · Schema ${engineStatus.projectSchema}` : bridgeError ? "Desktop bridge unavailable · open the Tauri app to connect the engine" : "Connecting to Motion Engine Core…")}</span><span>Local-first · No cloud account required</span></footer>
