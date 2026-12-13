@@ -884,7 +884,10 @@ where
         }
         match child.try_wait().map_err(RenderError::FfmpegStart)? {
             Some(status) if status.success() => break,
-            Some(status) => return Err(RenderError::FfmpegFailed(format!("FFmpeg exited with {status}"))),
+            Some(status) => {
+                let _ = fs::remove_file(&temp_output);
+                return Err(RenderError::FfmpegFailed(format!("FFmpeg exited with {status}")));
+            },
             None => {
                 progress("encoding", 0, frame_count);
                 thread::sleep(Duration::from_millis(100));
