@@ -364,7 +364,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             engine_status,
             import_project_media,
-            list_project_media,\n            delete_project_media,
+            list_project_media,
+            delete_project_media,
             validate_project,
             save_project,
             load_project,
