@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -96,6 +97,14 @@ class ProjectValidationTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(ValueError, "between 0 and 1"):
             _validate_project(project)
+
+    def test_first_render_example_is_valid(self):
+        repository_root = Path(__file__).resolve().parents[2]
+        example_path = repository_root / "examples" / "first-render.json"
+        project = json.loads(example_path.read_text(encoding="utf-8"))
+        _validate_project(project)
+        self.assertTrue(project["composition"]["layers"][0].get("gradient"))
+
 
     def test_rejects_unknown_schema_version(self):
         project = valid_project()
