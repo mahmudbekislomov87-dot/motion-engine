@@ -75,7 +75,8 @@
 - [ ] Add frame-accurate scrubbing and visual trim handles
 - [ ] Add waveform caching, real-time audio playback, and audio scrubbing
 - [x] Add sequential frame-by-frame preview playback and a bounded in-memory frame cache
-- [ ] Add persistent FFmpeg decoder sessions, frame prefetch, real-time playback and render caching
+- [x] Add three-frame batched FFmpeg image2pipe prefetch for sequential video preview
+- [ ] Keep FFmpeg decoder processes alive across batches and add real-time playback/render caching
 - [ ] Add render queue progress, cancellation, and recovery
 - [ ] Add multi-provider AI manager with explicit approval and spending limits
 
