@@ -225,6 +225,7 @@ function App() {
         '- add_text: {op:"add_text",id,text,font_size,fill,start_seconds,end_seconds,x,y}; optional font_family.\n' +
         '- add_shape: {op:"add_shape",id,shape:"rectangle"|"ellipse",width,height,fill,start_seconds,end_seconds,x,y}.\n' +
         '- set_text: {op:"set_text",layer_id,text}.\n' +
+        '- set_timing: {op:"set_timing",layer_id,start_seconds,end_seconds}; start >= 0, end > start, end <= composition duration.\n' +
         '- set_fill: {op:"set_fill",layer_id,fill}; text/shape layer only.\n' +
         '- set_effect: {op:"set_effect",layer_id,effect,value}; effect is blur_radius or glow_radius, value 0..64.\n' +
         '- set_transform: {op:"set_transform",layer_id,property,value}; property: x,y,scale_x,scale_y,rotation_degrees,opacity.\n' +
