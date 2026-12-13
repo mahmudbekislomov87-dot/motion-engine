@@ -1,7 +1,7 @@
 """MCP server entry point for Motion Engine.
 
-The first milestone exposes a health/status tool only. Scene editing tools will
-be added when the project format and Rust/Python bridge are implemented.
+The server currently reports prototype capabilities. Editing and rendering tools
+will be enabled after the Python-to-Rust engine bridge is implemented.
 """
 
 from mcp.server.fastmcp import FastMCP
@@ -10,7 +10,8 @@ mcp = FastMCP(
     "Motion Engine",
     instructions=(
         "You are connected to the early Motion Engine prototype. "
-        "Only report capabilities that are actually exposed by its tools."
+        "Do not claim that scene editing or rendering tools are available "
+        "unless they are explicitly exposed by this server."
     ),
 )
 
@@ -21,9 +22,33 @@ def engine_status() -> dict[str, str]:
     return {
         "name": "Motion Engine",
         "version": "0.1.0",
-        "status": "prototype",
-        "available_capabilities": "project data model and validation are being developed",
-        "not_yet_available": "video rendering, 3D rendering, VFX, compositing, audio",
+        "status": "early_prototype",
+        "core": "Rust 2D scene data model and keyframe evaluation are implemented",
+        "mcp_integration": "status reporting only; engine editing bridge is pending",
+        "rendering": "not implemented",
+    }
+
+
+@mcp.tool()
+def engine_capabilities() -> dict[str, list[str]]:
+    """List implemented core concepts and capabilities not yet available."""
+    return {
+        "core_model": [
+            "text layers",
+            "rectangle and ellipse shape layers",
+            "2D position, scale, rotation, and opacity",
+            "scalar keyframes",
+            "linear and eased interpolation",
+            "project validation",
+            "JSON serialization data model",
+        ],
+        "not_yet_available": [
+            "visual preview renderer",
+            "MP4 or MOV rendering",
+            "3D scenes and cameras",
+            "VFX and compositing",
+            "MCP scene editing tools",
+        ],
     }
 
 
