@@ -4,7 +4,7 @@ use motion_core::{Layer, Project};
 use motion_renderer::{export_mp4_with_assets_controlled, image_dimensions, prefetch_video_frames, render_frame_with_media_cached, render_png_with_media, RenderOptions, VideoQuality, VideoFrameCache};
 use base64::Engine as _;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::collections::HashMap;
@@ -34,19 +34,29 @@ impl Default for RenderJobManager {
         Self { jobs: Vec::new(), cancellations: HashMap::new(), worker_running: false, queue_file: None }
     }
 }
+fn write_manifest(path: &PathBuf, bytes: &[u8]) {
+    let temp = PathBuf::from(format!("{}.tmp", path.display()));
+    let backup = PathBuf::from(format!("{}.bak", path.display()));
+    if fs::write(&temp, bytes).is_err() { return; }
+    let had_previous = path.exists();
+    if had_previous {
+        let _ = fs::remove_file(&backup);
+        if fs::rename(path, &backup).is_err() { let _ = fs::remove_file(&temp); return; }
+    }
+    if fs::rename(&temp, path).is_err() {
+        if had_previous { let _ = fs::rename(&backup, path); }
+        let _ = fs::remove_file(&temp);
+        return;
+    }
+    if had_previous { let _ = fs::remove_file(&backup); }
+}
 fn persist_render_job(snapshot: &RenderJobSnapshot) {
     let path = PathBuf::from(format!("{}.motionjob.json", snapshot.output_path));
-    let temp = PathBuf::from(format!("{}.tmp", path.display()));
-    if let Ok(bytes) = serde_json::to_vec_pretty(snapshot) {
-        if fs::write(&temp, bytes).is_ok() { let _ = fs::rename(temp, path); }
-    }
+    if let Ok(bytes) = serde_json::to_vec_pretty(snapshot) { write_manifest(&path, &bytes); }
 }
 fn persist_render_queue(state: &RenderJobManager) {
     if let Some(path) = &state.queue_file {
-        let temp = PathBuf::from(format!("{}.tmp", path.display()));
-        if let Ok(bytes) = serde_json::to_vec_pretty(&state.jobs) {
-            if fs::write(&temp, bytes).is_ok() { let _ = fs::rename(temp, path); }
-        }
+        if let Ok(bytes) = serde_json::to_vec_pretty(&state.jobs) { write_manifest(path, &bytes); }
     }
 }
 fn quality_from_name(name: &str) -> Result<VideoQuality, String> {
@@ -552,6 +562,9 @@ fn start_render_job(
     let shared = manager.inner().clone();
     let should_start = {
         let mut state = shared.lock().map_err(|_| "Render queue is unavailable.".to_string())?;
+        if state.jobs.iter().any(|job| job.request.output_path == output_path && ["queued", "running"].contains(&job.snapshot.status.as_str())) {
+            return Err("A render for this output path is already queued or running.".into());
+        }
         if state.queue_file.is_none() {
             let queue_file = if project_path.is_empty() {
                 PathBuf::from(format!("{}.renderqueue.json", output.display()))
@@ -581,6 +594,7 @@ fn cancel_render_job(job_id: String, manager: State<'_, Arc<Mutex<RenderJobManag
     if job.snapshot.status == "queued" {
         job.snapshot.status = "cancelled".into(); job.snapshot.stage = "cancelled".into();
         job.snapshot.message = "Removed from render queue.".into();
+        state.cancellations.remove(&job_id);
         persist_render_job(&job.snapshot);
         persist_render_queue(&state);
         Ok(true)
