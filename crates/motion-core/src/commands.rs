@@ -29,6 +29,11 @@ pub enum ProjectCommand {
         property: TransformProperty,
         keyframe: Keyframe,
     },
+    UpsertKeyframe {
+        layer_id: String,
+        property: TransformProperty,
+        keyframe: Keyframe,
+    },
     DeleteLayer { layer_id: String },
 }
 
