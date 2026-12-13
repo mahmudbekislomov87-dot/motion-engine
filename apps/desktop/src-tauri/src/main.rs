@@ -622,6 +622,42 @@ fn move_render_job(job_id: String, direction: i32, manager: State<'_, Arc<Mutex<
 }
 
 #[tauri::command]
+fn requeue_render_job(job_id: String, manager: State<'_, Arc<Mutex<RenderJobManager>>>) -> Result<String, String> {
+    let shared = manager.inner().clone();
+    let (new_id, should_start) = {
+        let mut state = shared.lock().map_err(|_| "Render queue is unavailable.".to_string())?;
+        let Some(original) = state.jobs.iter().find(|job| job.snapshot.id == job_id) else {
+            return Err("Render job was not found.".into());
+        };
+        if !["interrupted", "failed", "cancelled"].contains(&original.snapshot.status.as_str()) {
+            return Err("Only interrupted, failed or cancelled jobs can be requeued.".into());
+        }
+        let request = original.request.clone();
+        if state.jobs.iter().filter(|job| ["queued", "running"].contains(&job.snapshot.status.as_str())).count() >= 25 {
+            return Err("Render queue limit reached (25 active or waiting jobs).".into());
+        }
+        if state.jobs.iter().any(|job| job.request.output_path == request.output_path && ["queued", "running"].contains(&job.snapshot.status.as_str())) {
+            return Err("A render for this output path is already queued or running.".into());
+        }
+        let id = format!("render-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_micros());
+        let total = state.jobs.iter().find(|job| job.snapshot.id == job_id).map(|job| job.snapshot.total).unwrap_or(0);
+        let snapshot = RenderJobSnapshot {
+            id: id.clone(), status: "queued".into(), stage: "queued".into(), progress: 0.0,
+            current: 0, total, output_path: request.output_path.clone(),
+            message: "Requeued from frame 1".into(),
+        };
+        state.jobs.push(RenderJobEntry { snapshot: snapshot.clone(), request });
+        state.cancellations.insert(id.clone(), Arc::new(AtomicBool::new(false)));
+        persist_render_job(&snapshot);
+        persist_render_queue(&state);
+        let should_start = if state.worker_running { false } else { state.worker_running = true; true };
+        (id, should_start)
+    };
+    if should_start { start_render_queue_worker(shared); }
+    Ok(new_id)
+}
+
+#[tauri::command]
 fn remove_render_job(job_id: String, manager: State<'_, Arc<Mutex<RenderJobManager>>>) -> Result<bool, String> {
     let mut state = manager.lock().map_err(|_| "Render queue is unavailable.".to_string())?;
     let Some(index) = state.jobs.iter().position(|job| job.snapshot.id == job_id) else { return Ok(false); };
@@ -764,6 +800,7 @@ fn main() {
             list_render_jobs,
             cancel_render_job,
             move_render_job,
+            requeue_render_job,
             remove_render_job,
             restore_render_queue,
             inspect_render_recovery
