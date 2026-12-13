@@ -939,6 +939,7 @@ struct AiEditPreview {
     project_json: String,
     summary: String,
     changes: Vec<String>,
+    affected_layer_ids: Vec<String>,
 }
 
 fn ai_plan_color(value: &str) -> Result<serde_json::Value, String> {
@@ -1014,6 +1015,7 @@ fn preview_ai_edit_plan(project_json: String, plan_json: String) -> Result<AiEdi
     let duration = project.composition.duration_seconds;
     let mut commands = Vec::with_capacity(plan.operations.len());
     let mut changes = Vec::with_capacity(plan.operations.len());
+    let mut affected_layer_ids = Vec::with_capacity(plan.operations.len());
 
     for operation in plan.operations {
         let (command, description) = match operation {
@@ -1175,6 +1177,28 @@ fn preview_ai_edit_plan(project_json: String, plan_json: String) -> Result<AiEdi
                     format!("Add {property} keyframe at {time_seconds:.2}s on layer {layer_id}"))
             }
         };
+        let affected_id = match &command {
+            ProjectCommand::AddTextLayer { layer } => layer.id.clone(),
+            ProjectCommand::AddShapeLayer { layer } => layer.id.clone(),
+            ProjectCommand::SetText { layer_id, .. }
+            | ProjectCommand::SetTextFontSize { layer_id, .. }
+            | ProjectCommand::SetShapeDimensions { layer_id, .. }
+            | ProjectCommand::SetTransform { layer_id, .. }
+            | ProjectCommand::SetFill { layer_id, .. }
+            | ProjectCommand::SetTiming { layer_id, .. }
+            | ProjectCommand::SetEffect { layer_id, .. }
+            | ProjectCommand::SetBlendMode { layer_id, .. }
+            | ProjectCommand::SetMask { layer_id, .. }
+            | ProjectCommand::SetTrackMatte { layer_id, .. }
+            | ProjectCommand::SetGradient { layer_id, .. }
+            | ProjectCommand::SetDropShadow { layer_id, .. }
+            | ProjectCommand::AddKeyframe { layer_id, .. }
+            | ProjectCommand::UpsertKeyframe { layer_id, .. }
+            | ProjectCommand::DeleteLayer { layer_id } => layer_id.clone(),
+        };
+        if !affected_layer_ids.contains(&affected_id) {
+            affected_layer_ids.push(affected_id);
+        }
         commands.push(command);
         changes.push(description);
     }
@@ -1187,6 +1211,7 @@ fn preview_ai_edit_plan(project_json: String, plan_json: String) -> Result<AiEdi
         project_json: serde_json::to_string_pretty(&project).map_err(|error| error.to_string())?,
         summary: plan.summary,
         changes,
+        affected_layer_ids,
     })
 }
 
