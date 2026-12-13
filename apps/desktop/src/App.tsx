@@ -763,7 +763,7 @@ function App() {
       ? Math.max(0, Math.min(layer.end_seconds - 0.01, value))
       : layer.start_seconds;
     const end = field === "end_seconds"
-      ? Math.min(composition.duration_seconds, Math.max(layer.start_seconds + 0.01, value))
+      ? Math.min(document.composition.duration_seconds, Math.max(layer.start_seconds + 0.01, value))
       : layer.end_seconds;
     if (layer.kind !== "audio") {
       void applyProjectCommand({
