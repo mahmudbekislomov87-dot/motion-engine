@@ -216,6 +216,7 @@ fn engine_status() -> serde_json::Value {
             "3D rendering is not implemented",
             "GPU acceleration is not implemented",
             "real-time audio playback and waveform caching are not implemented",
+            "audio streams embedded in video clips are not automatically extracted",
             "video frame caching and continuous playback are not implemented"
         ]
     })
