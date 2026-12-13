@@ -30,7 +30,8 @@ function App() {
   const [audioWaveform, setAudioWaveform] = useState<number[]>([]);
   const [audioWaveformSource, setAudioWaveformSource] = useState<string | null>(null);
   const [projectMessage, setProjectMessage] = useState("");
-  const [renderJob, setRenderJob] = useState<RenderJob | null>(null);
+  const [renderJobs, setRenderJobs] = useState<RenderJob[]>([]);
+  const [exportQuality, setExportQuality] = useState("standard");
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [previewTime, setPreviewTime] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -61,195 +62,31 @@ function App() {
   }, [selectedProjectLayer]);
 
   useEffect(() => {
-    if (!renderJob || !["queued", "running"].includes(renderJob.status)) return;
-    const timer = window.setInterval(() => {
-      void invoke<RenderJob | null>("render_job_status").then((job) => {
-        if (job) {
-          setRenderJob(job);
-          if (["completed", "failed", "cancelled"].includes(job.status)) setProjectMessage(job.message);
-        }
-      }).catch((error) => setProjectMessage(`Render status error: ${String(error)}`));
-    }, 400);
-    return () => window.clearInterval(timer);
-  }, [renderJob?.id, renderJob?.status]);
-
-  const cancelRender = async () => {
-    try {
-      await invoke<boolean>("cancel_render_job");
-      setProjectMessage("Cancellation requested…");
-    } catch (error) { setProjectMessage(String(error)); }
-  };
-
-  const commitProject = (next: string) => {
-    setUndoStack((stack) => [...stack.slice(-49), projectJson]);
-    setRedoStack([]);
-    setProjectJson(next);
-    frameCache.current.clear();
-    setPreviewImage(null);
-  };
-
-  const undoProject = () => {
-    if (!undoStack.length) return;
-    const previous = undoStack[undoStack.length - 1];
-    setRedoStack((stack) => [...stack, projectJson]);
-    setUndoStack((stack) => stack.slice(0, -1));
-    setProjectJson(previous);
-    setPreviewImage(null);
-  };
-
-  const redoProject = () => {
-    if (!redoStack.length) return;
-    const next = redoStack[redoStack.length - 1];
-    setUndoStack((stack) => [...stack, projectJson]);
-    setRedoStack((stack) => stack.slice(0, -1));
-    setProjectJson(next);
-    setPreviewImage(null);
-  };
-
-  const saveCurrentProject = async () => {
-    try {
-      const path = projectPath ?? await save({
-        title: "Save Motion Engine project",
-        defaultPath: "Untitled.motionproj",
-        filters: [{ name: "Motion Engine Project", extensions: ["motionproj"] }],
-      });
-      if (!path) return;
-      const savedPath = await invoke<string>("save_project", { projectJson, filePath: path });
-      setProjectPath(savedPath);
-      setProjectMessage("Project saved");
-    } catch (error) { setProjectMessage(String(error)); }
-  };
-
-  const openProject = async () => {
-    try {
-      const selected = await open({
-        title: "Open Motion Engine project",
-        multiple: false,
-        filters: [{ name: "Motion Engine Project", extensions: ["motionproj"] }],
-      });
-      if (!selected || Array.isArray(selected)) return;
-      const loaded = await invoke<string>("load_project", { filePath: selected });
-      const parsed = JSON.parse(loaded) as typeof initialProject;
-      setProjectJson(loaded);
-      const loadedLayers: Layer[] = parsed.composition.layers.map((layer, index) => ({
-        id: index + 1,
-        name: layer.kind === "text" ? String(layer.text || "Text layer") : layer.kind === "image" ? String(layer.source || "Image layer") : layer.kind === "video" ? String(layer.source || "Video layer") : layer.kind === "audio" ? String(layer.source || "Audio layer") : "Shape layer",
-        kind: layer.kind === "text" ? "Text" : layer.kind === "image" ? "Image" : layer.kind === "video" ? "Video" : layer.kind === "audio" ? "Audio" : "Shape",
-        color: layer.kind === "text" ? "#8b7cff" : layer.kind === "image" ? "#d4a85c" : layer.kind === "video" ? "#bd7c56" : layer.kind === "audio" ? "#4da6bd" : "#4b9d8d",
-      }));
-      setLayers(loadedLayers);
-      setSelectedLayer(loadedLayers[0]?.id ?? 0);
-      setUndoStack([]);
-      setRedoStack([]);
-      setPreviewImage(null);
-      setPreviewTime(0);
-      setProjectPath(selected);
-      const assets = await invoke<MediaAsset[]>("list_project_media", { projectPath: selected });
-      setMediaAssets(assets);
-      setProjectMessage(`Opened ${parsed.name ?? "project"} · ${assets.length} media assets`);
-    } catch (error) { setProjectMessage(String(error)); }
-  };
-
-  const importMedia = async () => {
-    if (!projectPath) {
-      setProjectMessage("Save this project first, then import media. Assets are copied beside the project.");
-      return;
-    }
-    try {
-      const selected = await open({
-        title: "Import project media",
-        multiple: true,
-        filters: [{ name: "Supported media", extensions: ["png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff", "mp4", "mov", "mkv", "webm", "avi", "m4v", "mp3", "wav", "flac", "aac", "ogg", "m4a", "ttf", "otf", "woff", "woff2"] }],
-      });
-      if (!selected) return;
-      const paths = Array.isArray(selected) ? selected : [selected];
-      const assets = await invoke<MediaAsset[]>("import_project_media", { filePaths: paths, projectPath });
-      setMediaAssets(assets);
-      setProjectMessage(`Imported ${paths.length} media file(s) into the project library`);
-    } catch (error) { setProjectMessage(String(error)); }
-  };
-
-  const removeMedia = async (asset: MediaAsset) => {
     if (!projectPath) return;
-    try {
-      const assets = await invoke<MediaAsset[]>("delete_project_media", { assetId: asset.id, projectPath, projectJson });
-      setMediaAssets(assets);
-      setProjectMessage(`Removed ${asset.name} from this project`);
-    } catch (error) { setProjectMessage(String(error)); }
-  };
+    void invoke<RenderJob[]>("restore_render_queue", { projectPath }).then(setRenderJobs)
+      .catch((error) => setProjectMessage(`Could not restore render queue: ${String(error)}`));
+  }, [projectPath]);
 
-  const formatBytes = (bytes: number) => {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-  };
+  useEffect(() => {
+    if (!renderJobs.some((job) => ["queued", "running"].includes(job.status))) return;
+    const timer = window.setInterval(() => {
+      void invoke<RenderJob[]>("list_render_jobs").then(setRenderJobs)
+        .catch((error) => setProjectMessage(`Render queue status error: ${String(error)}`));
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [renderJobs.some((job) => ["queued", "running"].includes(job.status))]);
 
-  const renderPreview = async () => {
-    try {
-      const fontPath = await open({
-        title: "Choose a font for preview",
-        multiple: false,
-        filters: [{ name: "Font", extensions: ["ttf", "otf"] }],
-      });
-      if (!fontPath || Array.isArray(fontPath)) return;
-      const hasActiveVideo = document.composition.layers.some((layer) =>
-        layer.kind === "video" && previewTime >= Number(layer.start_seconds ?? 0) && previewTime < Number(layer.end_seconds ?? duration)
-      );
-      let ffmpegPath: string | null = null;
-      if (hasActiveVideo) {
-        const selectedFfmpeg = await open({ title: "Choose FFmpeg to decode video preview", multiple: false, filters: [{ name: "FFmpeg", extensions: ["exe"] }] });
-        if (!selectedFfmpeg || Array.isArray(selectedFfmpeg)) return;
-        ffmpegPath = selectedFfmpeg;
-      }
-      const image = await renderFrameAt(previewTime, fontPath, ffmpegPath);
-      setPreviewImage(image);
-      setProjectMessage("Preview rendered");
-    } catch (error) { setProjectMessage(String(error)); }
+  const cancelRender = async (jobId: string) => {
+    try { await invoke<boolean>("cancel_render_job", { jobId }); setRenderJobs(await invoke<RenderJob[]>("list_render_jobs")); }
+    catch (error) { setProjectMessage(String(error)); }
   };
-
-  const renderFrameAt = async (timeSeconds: number, fontPath: string, ffmpegPath: string | null) => {
-    const frameRate = Number(document.composition.fps) || 30;
-    const frameIndex = Math.max(0, Math.round(timeSeconds * frameRate));
-    const cacheKey = `${projectJson}::${fontPath}::${ffmpegPath ?? ""}::${frameIndex}`;
-    const cached = frameCache.current.get(cacheKey);
-    if (cached) return cached;
-    const pending = frameRequests.current.get(cacheKey);
-    if (pending) return pending;
-    const request = invoke<string>("render_preview_frame", {
-      projectJson, fontPath,
-      timeSeconds: Math.min(frameIndex / frameRate, Math.max(0, duration - 0.001)),
-      projectPath: projectPath ?? "", ffmpegPath,
-    }).then((image) => {
-      frameCache.current.set(cacheKey, image);
-      while (frameCache.current.size > 24) {
-        const oldest = frameCache.current.keys().next().value;
-        if (oldest === undefined) break;
-        frameCache.current.delete(oldest);
-      }
-      return image;
-    }).finally(() => {
-      frameRequests.current.delete(cacheKey);
-    });
-    frameRequests.current.set(cacheKey, request);
-    return request;
+  const moveRender = async (jobId: string, direction: number) => {
+    try { await invoke<boolean>("move_render_job", { jobId, direction }); setRenderJobs(await invoke<RenderJob[]>("list_render_jobs")); }
+    catch (error) { setProjectMessage(String(error)); }
   };
-
-  const startPlayback = async () => {
-    try {
-      const fontPath = await open({ title: "Choose playback font", multiple: false, filters: [{ name: "Font", extensions: ["ttf", "otf"] }] });
-      if (!fontPath || Array.isArray(fontPath)) return;
-      const hasVideo = document.composition.layers.some((layer) => layer.kind === "video");
-      let ffmpegPath: string | null = null;
-      if (hasVideo) {
-        const selected = await open({ title: "Choose FFmpeg for video playback", multiple: false, filters: [{ name: "FFmpeg", extensions: ["exe"] }] });
-        if (!selected || Array.isArray(selected)) return;
-        ffmpegPath = selected;
-      }
-      setPlaybackSettings({ fontPath, ffmpegPath });
-      setPlaybackStatus("Rendering frames…");
-      setPlaying(true);
-    } catch (error) { setProjectMessage(String(error)); }
+  const removeRender = async (jobId: string) => {
+    try { await invoke<boolean>("remove_render_job", { jobId }); setRenderJobs(await invoke<RenderJob[]>("list_render_jobs")); }
+    catch (error) { setProjectMessage(String(error)); }
   };
 
   const exportVideo = async () => {
@@ -258,19 +95,14 @@ function App() {
       if (!fontPath || Array.isArray(fontPath)) return;
       const ffmpegPath = await open({ title: "Choose FFmpeg executable", multiple: false, filters: [{ name: "FFmpeg", extensions: ["exe"] }] });
       if (!ffmpegPath || Array.isArray(ffmpegPath)) return;
-      const outputPath = await save({ title: "Export MP4 video", defaultPath: `${document.name || "Motion-Engine"}.mp4`, filters: [{ name: "MP4 video", extensions: ["mp4"] }] });
+      const outputPath = await save({ title: "Add MP4 to render queue", defaultPath: `${document.name || "Motion-Engine"}.mp4`, filters: [{ name: "MP4 video", extensions: ["mp4"] }] });
       if (!outputPath) return;
-      const previousJob = await invoke<RenderJob | null>("inspect_render_recovery", { outputPath });
-      if (previousJob?.status === "interrupted") {
-        const restart = window.confirm("The previous export was interrupted. Motion Engine cannot resume its temporary frames, so a new export must start from frame 1. Start again?");
-        if (!restart) { setProjectMessage(previousJob.message); return; }
-      }
       const jobId = await invoke<string>("start_render_job", {
-        projectJson, fontPath, outputPath, ffmpegPath, projectPath: projectPath ?? "", overwrite: true,
+        projectJson, fontPath, outputPath, ffmpegPath, projectPath: projectPath ?? "",
+        overwrite: true, quality: exportQuality,
       });
-      setProjectMessage(`Render queued: ${jobId}`);
-      const initial = await invoke<RenderJob | null>("render_job_status");
-      if (initial) setRenderJob(initial);
+      setRenderJobs(await invoke<RenderJob[]>("list_render_jobs"));
+      setProjectMessage(`Added to render queue: ${jobId}`);
     } catch (error) { setProjectMessage(String(error)); }
   };
 
@@ -701,18 +533,38 @@ function App() {
           <button className="quiet-button" type="button" onClick={redoProject} disabled={!redoStack.length} title="Redo">↷</button>
           <button className="quiet-button" type="button" onClick={saveCurrentProject}>Save project</button>
           <button className="export-button" type="button" onClick={openProject}>Open project</button>
-          <button className="export-button" type="button" onClick={exportVideo}>Export MP4</button>
+          <label className="quality-picker">Quality
+            <select value={exportQuality} onChange={(event) => setExportQuality(event.target.value)}>
+              <option value="draft">Draft · fast</option>
+              <option value="standard">Standard</option>
+              <option value="high">High</option>
+              <option value="maximum">Maximum</option>
+            </select>
+          </label>
+          <button className="export-button" type="button" onClick={exportVideo}>Add to Queue</button>
           <button className="icon-button" type="button" aria-label="Settings">⚙</button>
         </div>
       </header>
-      {renderJob && <section className="render-queue" aria-live="polite">
+      {renderJobs.length > 0 && <section className="render-queue" aria-live="polite">
         <div className="render-queue-heading">
-          <b>RENDER QUEUE</b><span>{renderJob.stage.toUpperCase()} · {Math.round(renderJob.progress * 100)}%</span>
-          {["queued", "running"].includes(renderJob.status) && <button type="button" onClick={cancelRender}>Cancel render</button>}
+          <b>RENDER QUEUE · {renderJobs.length} JOB{renderJobs.length === 1 ? "" : "S"}</b>
+          <span>{renderJobs.filter((job) => job.status === "running").length} running · {renderJobs.filter((job) => job.status === "queued").length} queued</span>
         </div>
-        <div className="render-progress-track"><div className="render-progress-fill" style={{ width: `${Math.max(0, Math.min(100, renderJob.progress * 100))}%` }} /></div>
-        <div className="render-queue-detail"><span>{renderJob.message}</span><span>{renderJob.current}/{renderJob.total} frames</span></div>
-      </section>}
+        <div className="render-job-list">
+          {renderJobs.map((job, index) => <div className="render-job" key={job.id}>
+            <div className="render-job-top">
+              <div className="render-job-title"><span className={`render-status-dot ${job.status}`} /><b title={job.output_path}>{job.output_path.split(/[\\/]/).pop()}</b><small>{job.status.toUpperCase()}</small></div>
+              <div className="render-job-actions">
+                {job.status === "queued" && <><button type="button" title="Move up" onClick={() => void moveRender(job.id, -1)}>↑</button><button type="button" title="Move down" onClick={() => void moveRender(job.id, 1)}>↓</button></>}
+                {["queued", "running"].includes(job.status) && <button type="button" onClick={() => void cancelRender(job.id)}>Cancel</button>}
+                {["completed", "failed", "cancelled", "interrupted"].includes(job.status) && <button type="button" title="Remove job" onClick={() => void removeRender(job.id)}>×</button>}
+              </div>
+            </div>
+            <div className="render-progress-track"><div className="render-progress-fill" style={{ width: `${Math.max(0, Math.min(100, job.progress * 100))}%` }} /></div>
+            <div className="render-queue-detail"><span>{job.message}</span><span>{job.current}/{job.total} frames · {Math.round(job.progress * 100)}%</span></div>
+          </div>)}
+        </div>
+      </section>
 
       <div className="workspace">
         <aside className="left-panel">
