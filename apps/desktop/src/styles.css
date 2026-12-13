@@ -148,3 +148,40 @@
   transition: width .18s ease;
 }
 .render-queue-detail { font-size: 11px; }
+
+
+.quality-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #9a9eae;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+.quality-picker select {
+  max-width: 132px;
+  padding: 7px 8px;
+  border: 1px solid #343744;
+  border-radius: 6px;
+  background: #1b1d26;
+  color: #e2e4ee;
+  font: 11px inherit;
+}
+.render-job-list { display: grid; gap: 8px; margin-top: 9px; max-height: 190px; overflow-y: auto; }
+.render-job { padding: 8px 10px; border: 1px solid #292d38; border-radius: 7px; background: #14161d; }
+.render-job-top, .render-job-title, .render-job-actions { display: flex; align-items: center; gap: 8px; }
+.render-job-top { justify-content: space-between; }
+.render-job-title { min-width: 0; }
+.render-job-title b { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.render-job-title small { color: #82889a; font-size: 9px; letter-spacing: .06em; }
+.render-job-actions button {
+  min-width: 24px; height: 22px; padding: 0 6px; border: 1px solid #343744;
+  border-radius: 5px; background: #20232d; color: #c6c9d5; font-size: 11px; cursor: pointer;
+}
+.render-job-actions button:disabled { opacity: .35; cursor: default; }
+.render-status-dot { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: #777d8c; }
+.render-status-dot.running { background: #8b7cff; box-shadow: 0 0 8px #8b7cff66; }
+.render-status-dot.completed { background: #62c79a; }
+.render-status-dot.failed, .render-status-dot.interrupted { background: #e17d83; }
+.render-status-dot.cancelled { background: #8b91a0; }
