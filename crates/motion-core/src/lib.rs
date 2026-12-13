@@ -142,7 +142,7 @@ pub struct AlphaMask {
     pub height: f64,
     #[serde(default)]
     pub inverted: bool,
-    /// Soft transition width in composition pixels; zero preserves a hard edge.
+    /// Soft transition width in layer-local pixels; zero preserves a hard edge.
     #[serde(default)]
     pub feather: f64,
 }
