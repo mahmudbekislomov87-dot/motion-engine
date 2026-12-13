@@ -28,8 +28,9 @@ The engine is independent of any AI provider. Claude, GPT, Gemini, and other sys
 - Timed cubic Bezier motion paths for text and shape layers, with continuous multi-segment curves
 - Composition layer ordering
 - Optional linear gradients for rectangle and ellipse shapes
+- Normal, Multiply, Screen, Add, and Overlay compositing modes for text and shape layers
 - Project validation and atomic JSON writes in the MCP layer
-- MCP tools for project creation, layer editing, transform/keyframe changes, Bezier path editing, validation, PNG preview, and MP4 export
+- MCP tools for project creation, layer editing, transform/keyframe changes, Bezier path and blend mode editing, validation, PNG preview, and MP4 export
 - Workspace-restricted file paths and explicit overwrite controls
 - Rust and Python CI workflows
 
