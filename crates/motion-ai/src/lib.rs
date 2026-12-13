@@ -332,6 +332,143 @@ pub fn route_task(
     Ok(AiRouteDecision { selected, fallbacks })
 }
 
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProviderHttpRequest {
+    pub url: String,
+    /// Contains authentication headers. Never log or serialize this structure.
+    pub headers: Vec<(String, String)>,
+    pub body: serde_json::Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NormalizedProviderResponse {
+    pub text: String,
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+}
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum ProviderProtocolError {
+    #[error("Provider or model is disabled or not configured.")]
+    ProviderNotReady,
+    #[error("The API key is missing or contains invalid characters.")]
+    InvalidCredential,
+    #[error("Prompt must contain 1–1,000,000 characters.")]
+    InvalidPrompt,
+    #[error("The requested model is not registered for this provider.")]
+    UnknownModel,
+    #[error("The provider response is invalid or does not contain generated text.")]
+    InvalidResponse,
+    #[error("The provider response reported an error: {0}")]
+    ProviderRejected(String),
+}
+
+pub fn build_provider_http_request(
+    provider: &ProviderConfig,
+    model_id: &str,
+    prompt: &str,
+    api_key: &str,
+) -> Result<ProviderHttpRequest, ProviderProtocolError> {
+    if !provider.enabled || !provider.credential_configured {
+        return Err(ProviderProtocolError::ProviderNotReady);
+    }
+    if prompt.trim().is_empty() || prompt.chars().count() > 1_000_000 {
+        return Err(ProviderProtocolError::InvalidPrompt);
+    }
+    if api_key.trim().is_empty() || api_key.len() > 8192 || api_key.chars().any(char::is_control) {
+        return Err(ProviderProtocolError::InvalidCredential);
+    }
+    let model = provider.models.iter().find(|item| item.id == model_id && item.enabled)
+        .ok_or(ProviderProtocolError::UnknownModel)?;
+    if !model.pricing_configured {
+        return Err(ProviderProtocolError::ProviderNotReady);
+    }
+
+    use serde_json::json;
+    let key = api_key.trim().to_string();
+    let (url, headers, body) = match provider.kind {
+        ProviderKind::Gemini => (
+            format!("https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent", model.id),
+            vec![
+                ("content-type".into(), "application/json".into()),
+                ("x-goog-api-key".into(), key),
+            ],
+            json!({
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "generationConfig": {"responseMimeType": "text/plain"}
+            }),
+        ),
+        ProviderKind::Anthropic => (
+            "https://api.anthropic.com/v1/messages".into(),
+            vec![
+                ("content-type".into(), "application/json".into()),
+                ("x-api-key".into(), key),
+                ("anthropic-version".into(), "2023-06-01".into()),
+            ],
+            json!({
+                "model": model.id,
+                "max_tokens": 2048,
+                "messages": [{"role": "user", "content": prompt}]
+            }),
+        ),
+        ProviderKind::OpenAiCompatible => {
+            let base = provider.endpoint.as_deref().ok_or(ProviderProtocolError::ProviderNotReady)?;
+            (
+                format!("{}/chat/completions", base.trim_end_matches('/')),
+                vec![
+                    ("content-type".into(), "application/json".into()),
+                    ("authorization".into(), format!("Bearer {key}")),
+                ],
+                json!({
+                    "model": model.id,
+                    "messages": [{"role": "user", "content": prompt}]
+                }),
+            )
+        }
+    };
+    Ok(ProviderHttpRequest { url, headers, body })
+}
+
+pub fn parse_provider_response(
+    kind: ProviderKind,
+    body: &serde_json::Value,
+) -> Result<NormalizedProviderResponse, ProviderProtocolError> {
+    if let Some(message) = body.get("error").and_then(|value| value.get("message")).and_then(|value| value.as_str()) {
+        return Err(ProviderProtocolError::ProviderRejected(message.chars().take(500).collect()));
+    }
+    let (text, input_tokens, output_tokens) = match kind {
+        ProviderKind::Gemini => (
+            body.get("candidates").and_then(|value| value.get(0))
+                .and_then(|value| value.get("content")).and_then(|value| value.get("parts"))
+                .and_then(|value| value.get(0)).and_then(|value| value.get("text"))
+                .and_then(|value| value.as_str()),
+            body.get("usageMetadata").and_then(|value| value.get("promptTokenCount")).and_then(|value| value.as_u64()),
+            body.get("usageMetadata").and_then(|value| value.get("candidatesTokenCount")).and_then(|value| value.as_u64()),
+        ),
+        ProviderKind::Anthropic => (
+            body.get("content").and_then(|value| value.get(0))
+                .and_then(|value| value.get("text")).and_then(|value| value.as_str()),
+            body.get("usage").and_then(|value| value.get("input_tokens")).and_then(|value| value.as_u64()),
+            body.get("usage").and_then(|value| value.get("output_tokens")).and_then(|value| value.as_u64()),
+        ),
+        ProviderKind::OpenAiCompatible => (
+            body.get("choices").and_then(|value| value.get(0))
+                .and_then(|value| value.get("message")).and_then(|value| value.get("content"))
+                .and_then(|value| value.as_str()),
+            body.get("usage").and_then(|value| value.get("prompt_tokens")).and_then(|value| value.as_u64()),
+            body.get("usage").and_then(|value| value.get("completion_tokens")).and_then(|value| value.as_u64()),
+        ),
+    };
+    let text = text.filter(|value| !value.trim().is_empty())
+        .ok_or(ProviderProtocolError::InvalidResponse)?;
+    Ok(NormalizedProviderResponse {
+        text: text.to_string(),
+        input_tokens,
+        output_tokens,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -417,6 +554,44 @@ mod tests {
         let second = provider("gemini", 2, model("m2", vec![AiCapability::Text], 0, 0));
         let store = AiProviderStore { schema_version: 1, providers: vec![first, second] };
         assert_eq!(store.validate().unwrap_err(), AiConfigError::DuplicateProviderId);
+    }
+
+
+    #[test]
+    fn builds_gemini_request_with_key_in_header_not_url() {
+        let item = provider("gemini", 1, model("gemini-test", vec![AiCapability::Text], 0, 0));
+        let request = build_provider_http_request(&item, "gemini-test", "Make a title animation", "secret-token").unwrap();
+        assert!(request.url.starts_with("https://generativelanguage.googleapis.com/"));
+        assert!(!request.url.contains("secret-token"));
+        assert!(request.headers.iter().any(|(name, value)| name == "x-goog-api-key" && value == "secret-token"));
+        assert_eq!(request.body["contents"][0]["parts"][0]["text"], "Make a title animation");
+    }
+
+    #[test]
+    fn builds_anthropic_and_openai_compatible_requests() {
+        let mut anthropic = provider("claude", 1, model("claude-model", vec![AiCapability::Text], 0, 0));
+        anthropic.kind = ProviderKind::Anthropic;
+        let request = build_provider_http_request(&anthropic, "claude-model", "Hello", "key").unwrap();
+        assert_eq!(request.url, "https://api.anthropic.com/v1/messages");
+        assert!(request.headers.iter().any(|(name, value)| name == "anthropic-version" && value == "2023-06-01"));
+
+        let mut compatible = provider("custom", 1, model("custom-model", vec![AiCapability::Text], 0, 0));
+        compatible.kind = ProviderKind::OpenAiCompatible;
+        compatible.endpoint = Some("https://example.test/v1".into());
+        let request = build_provider_http_request(&compatible, "custom-model", "Hello", "key").unwrap();
+        assert_eq!(request.url, "https://example.test/v1/chat/completions");
+        assert!(request.headers.iter().any(|(name, value)| name == "authorization" && value == "Bearer key"));
+    }
+
+    #[test]
+    fn normalizes_provider_usage_metadata() {
+        let response = parse_provider_response(ProviderKind::Gemini, &serde_json::json!({
+            "candidates": [{"content": {"parts": [{"text": "Hello from model"}]}}],
+            "usageMetadata": {"promptTokenCount": 12, "candidatesTokenCount": 7}
+        })).unwrap();
+        assert_eq!(response.text, "Hello from model");
+        assert_eq!(response.input_tokens, Some(12));
+        assert_eq!(response.output_tokens, Some(7));
     }
 
     #[test]
