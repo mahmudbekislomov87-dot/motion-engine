@@ -259,7 +259,8 @@ def engine_capabilities() -> dict[str, list[str]]:
         "available": [
             "create project JSON with composition settings",
             "add text layers",
-            "add rectangle and ellipse layers",\n            "apply and clear linear gradients on shape layers",
+            "add rectangle and ellipse layers",
+            "apply and clear linear gradients on shape layers",
             "set and replace transform-channel keyframes",
             "update static layer transforms",
             "remove layers by unique ID",
