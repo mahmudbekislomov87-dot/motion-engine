@@ -495,5 +495,64 @@ mod tests {
         assert_eq!(project.composition.layers.len(), 2);
         assert_eq!(layer_id_of(&project.composition.layers[1]), "subtitle");
     }
+    #[test]
+    fn batch_commands_are_atomic_when_a_later_command_fails() {
+        let mut project = project();
+        let original = project.clone();
+        let commands = vec![
+            ProjectCommand::SetText { layer_id: "title".into(), text: "Changed".into() },
+            ProjectCommand::SetTransform {
+                layer_id: "title".into(), property: TransformProperty::Opacity, value: 2.0,
+            },
+        ];
+        assert!(ProjectCommand::apply_batch(&mut project, &commands).is_err());
+        assert_eq!(project, original);
+    }
+
+    #[test]
+    fn batch_can_create_a_matte_source_after_its_target() {
+        let mut project = project();
+        let Layer::Text(existing) = &project.composition.layers[0] else { panic!("expected text layer") };
+        let mut target = existing.clone();
+        target.id = "matte-target".into();
+        target.track_matte = Some(TrackMatte {
+            source_layer_id: "matte-source".into(),
+            mode: crate::TrackMatteMode::Alpha,
+        });
+        let source = crate::ShapeLayer {
+            id: "matte-source".into(),
+            shape: crate::ShapeKind::Ellipse,
+            width: 200.0,
+            height: 200.0,
+            fill: Color::default(),
+            gradient: None,
+            start_seconds: 0.0,
+            end_seconds: 5.0,
+            transform: Transform::default(),
+            animation: TransformAnimation::default(),
+            blend_mode: BlendMode::Normal,
+            motion_path: None,
+            mask: None,
+            blur_radius: 0.0,
+            glow_radius: 0.0,
+            drop_shadow: None,
+            track_matte: None,
+        };
+        ProjectCommand::apply_batch(&mut project, &[
+            ProjectCommand::AddTextLayer { layer: target },
+            ProjectCommand::AddShapeLayer { layer: source },
+        ]).unwrap();
+        assert_eq!(project.composition.layers.len(), 3);
+    }
+
+    #[test]
+    fn rejects_empty_and_oversized_batches() {
+        let mut project = project();
+        assert!(ProjectCommand::apply_batch(&mut project, &[]).is_err());
+        let commands = vec![ProjectCommand::SetText {
+            layer_id: "title".into(), text: "x".into(),
+        }; 101];
+        assert!(ProjectCommand::apply_batch(&mut project, &commands).is_err());
+    }
 
 }
