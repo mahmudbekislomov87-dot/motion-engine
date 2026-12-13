@@ -141,6 +141,38 @@ class ProjectValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "drop_shadow.blur_radius"):
             _validate_project(project)
 
+    def test_accepts_valid_track_matte_reference(self):
+        project = valid_project()
+        matte = dict(project["composition"]["layers"][0])
+        matte["id"] = "matte-source"
+        project["composition"]["layers"].append(matte)
+        project["composition"]["layers"][0]["track_matte"] = {
+            "source_layer_id": "matte-source",
+            "mode": "alpha",
+        }
+        _validate_project(project)
+
+    def test_rejects_missing_track_matte_source(self):
+        project = valid_project()
+        project["composition"]["layers"][0]["track_matte"] = {
+            "source_layer_id": "missing",
+            "mode": "alpha",
+        }
+        with self.assertRaisesRegex(ValueError, "different existing layer"):
+            _validate_project(project)
+
+    def test_rejects_unknown_track_matte_mode(self):
+        project = valid_project()
+        matte = dict(project["composition"]["layers"][0])
+        matte["id"] = "matte-source"
+        project["composition"]["layers"].append(matte)
+        project["composition"]["layers"][0]["track_matte"] = {
+            "source_layer_id": "matte-source",
+            "mode": "color",
+        }
+        with self.assertRaisesRegex(ValueError, "track_matte.mode"):
+            _validate_project(project)
+
     def test_accepts_valid_alpha_mask(self):
         project = valid_project()
         project["composition"]["layers"][0]["mask"] = {
