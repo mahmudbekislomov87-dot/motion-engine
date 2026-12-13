@@ -14,7 +14,7 @@ type AiCapability = "text" | "vision" | "structured_output" | "tool_use" | "long
 type AiModel = { id: string; enabled: boolean; capabilities: AiCapability[]; input_price_micros_per_million: number; output_price_micros_per_million: number; pricing_configured: boolean };
 type AiRouteRequest = { task: "text_planning" | "structured_project_edit"; input_tokens: number; expected_output_tokens: number };
 type AiTextTaskResult = { text: string; provider_id: string; model_id: string; input_tokens: number | null; output_tokens: number | null; estimated_cost_micros: number; usage_estimated: boolean; billing_note: string | null };
-type AiEditPreview = { project_json: string; summary: string; changes: string[] };
+type AiEditPreview = { project_json: string; summary: string; changes: string[]; affected_layer_ids: string[] };
 type AiProvider = { id: string; kind: AiProviderKind; display_name: string; endpoint: string | null; enabled: boolean; priority: number; allow_fallback: boolean; paid_requests_approved: boolean; monthly_budget_micros: number | null; monthly_spend_micros: number; credential_configured: boolean; models: AiModel[] };
 const AI_CAPABILITIES: AiCapability[] = ["text", "vision", "structured_output", "tool_use", "long_context"];
 
@@ -318,12 +318,13 @@ function App() {
       color: layer.kind === "text" ? "#8b7cff" : layer.kind === "image" ? "#d4a85c" : layer.kind === "video" ? "#bd7c56" : layer.kind === "audio" ? "#4da6bd" : "#4b9d8d",
     }));
     setLayers(nextLayers);
-    const previousIds = new Set(document.composition.layers.map((layer) => layer.id));
-    const lastAddedIndex = next.composition.layers.reduce(
-      (found, layer, index) => previousIds.has(layer.id) ? found : index,
-      -1,
+    const preferredAffectedId = [...aiPreview.affected_layer_ids].reverse().find((id) =>
+      next.composition.layers.some((layer) => layer.id === id)
     );
-    if (lastAddedIndex >= 0) setSelectedLayer(lastAddedIndex + 1);
+    const affectedIndex = preferredAffectedId
+      ? next.composition.layers.findIndex((layer) => layer.id === preferredAffectedId)
+      : -1;
+    if (affectedIndex >= 0) setSelectedLayer(affectedIndex + 1);
     else if (selectedLayer > nextLayers.length) setSelectedLayer(nextLayers.length);
     setAiPreview(null);
     setProjectMessage("AI edit plan applied. You can undo the entire change with Undo.");
