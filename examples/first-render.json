@@ -29,7 +29,22 @@
           "rotation_degrees": 0,
           "opacity": 1
         },
-        "animation": {}
+        "animation": {},
+        "gradient": {
+          "start": {
+            "r": 0.12,
+            "g": 0.08,
+            "b": 0.32,
+            "a": 1
+          },
+          "end": {
+            "r": 0.02,
+            "g": 0.55,
+            "b": 0.62,
+            "a": 1
+          },
+          "angle_degrees": 0
+        }
       },
       {
         "kind": "shape",
