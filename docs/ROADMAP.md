@@ -45,6 +45,7 @@
 - [ ] Render graph and compositing
 - [x] Per-layer Gaussian blur with alpha-safe compositing
 - [x] Basic per-layer additive outer glow
+- [x] Per-layer colored drop shadows with offset and blur controls
 - [ ] Color adjustments and particles
 
 ## Milestone 5 — 3D and production readiness
