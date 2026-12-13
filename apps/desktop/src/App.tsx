@@ -314,7 +314,13 @@ function App() {
       color: layer.kind === "text" ? "#8b7cff" : layer.kind === "image" ? "#d4a85c" : layer.kind === "video" ? "#bd7c56" : layer.kind === "audio" ? "#4da6bd" : "#4b9d8d",
     }));
     setLayers(nextLayers);
-    setSelectedLayer(nextLayers.length);
+    const previousIds = new Set(document.composition.layers.map((layer) => layer.id));
+    const lastAddedIndex = next.composition.layers.reduce(
+      (found, layer, index) => previousIds.has(layer.id) ? found : index,
+      -1,
+    );
+    if (lastAddedIndex >= 0) setSelectedLayer(lastAddedIndex + 1);
+    else if (selectedLayer > nextLayers.length) setSelectedLayer(nextLayers.length);
     setAiPreview(null);
     setProjectMessage("AI edit plan applied. You can undo the entire change with Undo.");
   };
