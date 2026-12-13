@@ -78,10 +78,13 @@ Status marks indicate code currently present in the repository; they do not impl
 - [ ] Explicit cancellation controls for in-flight AI requests and mock-server connection tests
 - [x] Initial AI Director prompt includes composition settings, layer summaries, and selected-layer context
 - [ ] Broader project-aware context: timeline ranges, asset metadata, effect stacks, and render state
-- [ ] Natural-language brief to structured creative plan
+- [x] Natural-language brief to versioned structured edit-plan response (bounded first operation set)
 - [ ] Typed engine command layer shared by AI and manual operations
-- [ ] Preview/review/apply/refine/reject workflow for multi-step AI edits
-- [ ] Undoable AI operations and clear change summaries
+- [x] Validate AI edit plans against project schema and preview their proposed changes before applying
+- [x] Review/apply/reject bounded AI edit plans; applied changes enter project undo history
+- [ ] Refine an existing plan conversationally and compare successive revisions
+- [x] Undoable AI plan application with a human-readable change summary
+- [ ] Expand AI operation coverage across effects, masks, compositing, media, and timeline systems
 - [ ] AI-assisted layout, animation, effects, tracking, compositing, and troubleshooting
 
 ## Milestone 5 — 3D scene and motion graphics
