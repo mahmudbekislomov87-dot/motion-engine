@@ -374,6 +374,17 @@ mod tests {
     }
 
     #[test]
+    fn blocks_route_when_model_pricing_has_not_been_verified() {
+        let mut item = provider("provider", 1, model("text", vec![AiCapability::Text], 0, 0));
+        item.models[0].pricing_configured = false;
+        let store = AiProviderStore { schema_version: 1, providers: vec![item] };
+        assert_eq!(
+            route_task(&store, &AiRouteRequest { task: AiTask::TextPlanning, input_tokens: 10, expected_output_tokens: 10 }).unwrap_err(),
+            AiRouteError::PricingUnknown
+        );
+    }
+
+    #[test]
     fn refuses_requests_without_saved_credentials() {
         let mut item = provider("provider", 1, model("text", vec![AiCapability::Text], 0, 0));
         item.credential_configured = false;
