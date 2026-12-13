@@ -54,6 +54,8 @@ function App() {
   const [aiResponse, setAiResponse] = useState<AiTextTaskResult | null>(null);
   const [aiPreview, setAiPreview] = useState<AiEditPreview | null>(null);
   const [aiPlanError, setAiPlanError] = useState("");
+  const [aiPreviewImage, setAiPreviewImage] = useState<string | null>(null);
+  const [aiPreviewBusy, setAiPreviewBusy] = useState(false);
 
   const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null);
   const [bridgeError, setBridgeError] = useState(false);
@@ -238,7 +240,7 @@ function App() {
       setAiResponse(result);
       try {
         const preview = await invoke<AiEditPreview>("preview_ai_edit_plan", { projectJson, planJson: result.text });
-        setAiPreview(preview);
+        setAiPreview(preview);\n        setAiPreviewImage(null);
       } catch (error) {
         setAiPlanError(String(error));
       }
@@ -247,6 +249,49 @@ function App() {
       setProviderMessage("AI request failed: " + String(error));
     } finally {
       setAiBusy(false);
+    }
+  };
+
+  const renderAiPlanPreview = async () => {
+    if (!aiPreview || aiPreviewBusy) return;
+    setAiPreviewBusy(true);
+    setAiPreviewImage(null);
+    try {
+      const proposedProject = JSON.parse(aiPreview.project_json) as typeof initialProject;
+      const composition = proposedProject.composition;
+      const frameRate = Number(composition.fps) || 30;
+      const time = Math.min(Math.max(0, previewTime), Math.max(0, Number(composition.duration_seconds) - 0.001));
+      const fontPath = await open({
+        title: "Choose a font for AI plan preview",
+        multiple: false,
+        filters: [{ name: "Font", extensions: ["ttf", "otf"] }],
+      });
+      if (!fontPath || Array.isArray(fontPath)) return;
+      const hasActiveVideo = composition.layers.some((layer) =>
+        layer.kind === "video" && time >= Number(layer.start_seconds ?? 0) && time < Number(layer.end_seconds ?? composition.duration_seconds)
+      );
+      let ffmpegPath: string | null = null;
+      if (hasActiveVideo) {
+        const selectedFfmpeg = await open({
+          title: "Choose FFmpeg to decode AI preview video",
+          multiple: false,
+          filters: [{ name: "FFmpeg", extensions: ["exe"] }],
+        });
+        if (!selectedFfmpeg || Array.isArray(selectedFfmpeg)) return;
+        ffmpegPath = selectedFfmpeg;
+      }
+      const image = await invoke<string>("render_preview_frame", {
+        projectJson: aiPreview.project_json,
+        fontPath,
+        timeSeconds: Math.min(Math.round(time * frameRate) / frameRate, Math.max(0, Number(composition.duration_seconds) - 0.001)),
+        projectPath: projectPath ?? "",
+        ffmpegPath,
+      });
+      setAiPreviewImage(image);
+    } catch (error) {
+      setAiPlanError("Could not render visual preview: " + String(error));
+    } finally {
+      setAiPreviewBusy(false);
     }
   };
 
@@ -1058,7 +1103,7 @@ function App() {
             <p className="muted small">{selectedProjectLayer ? "Changes apply to the selected layer." : "Select a layer to edit its properties."}</p>
             {(selectedProjectLayer?.kind === "text" || selectedProjectLayer?.kind === "shape") && <><div className="section-heading effects-heading">LAYER EFFECTS</div><div className="property-grid"><label>Gaussian blur<input type="number" min="0" max="64" step="0.5" value={Number(selectedProjectLayer.blur_radius ?? 0)} onChange={(event) => updateSelectedEffect("blur_radius", Number(event.target.value))} /></label><label>Outer glow<input type="number" min="0" max="64" step="0.5" value={Number(selectedProjectLayer.glow_radius ?? 0)} onChange={(event) => updateSelectedEffect("glow_radius", Number(event.target.value))} /></label></div></>}
           </div>
-          {assistantOpen && <div className="assistant-panel"><div className="assistant-title"><span className="sparkle">✦</span><b>AI Director</b><span className="beta">AI PLAN</span></div><p>Describe your goal. AI will analyze the current composition and selected layer, then propose validated, editable changes. Nothing is applied until you review and approve the plan.</p><div className="assistant-prompt"><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe the motion design you want..." /><button type="button" onClick={() => void runAiTask()} disabled={!prompt.trim() || aiBusy} title="Send request to the selected AI provider">{aiBusy ? "…" : "↑"}</button></div>{aiResponse && <div className="ai-response"><div className="provider-settings-heading">AI EDIT PLAN <span>{aiResponse.provider_id} · {aiResponse.model_id}</span></div>{aiPreview ? <><b>{aiPreview.summary}</b><ul>{aiPreview.changes.map((change, index) => <li key={index}>{change}</li>)}</ul><div className="provider-form-actions"><button type="button" onClick={applyAiPlan}>Review & apply</button><button type="button" className="provider-secondary" onClick={() => setAiPreview(null)}>Reject plan</button></div></> : <><p>{aiPlanError ? "Plan validation failed: " + aiPlanError : "The provider response could not be prepared as an editable plan."}</p><details><summary>Show raw AI response</summary><pre>{aiResponse.text}</pre></details></>}<small>Estimated cost: ${(aiResponse.estimated_cost_micros / 1_000_000).toFixed(6)} · {aiResponse.usage_estimated ? "some token usage was estimated" : "provider-reported token usage"}{aiResponse.billing_note ? " · " + aiResponse.billing_note : ""}</small></div>}<button type="button" className="provider-button" onClick={() => setProviderSettingsOpen((open) => !open)}>{providerSettingsOpen ? "Hide provider settings" : "Configure AI providers"} <span>{providerSettingsOpen ? "−" : "→"}</span></button>
+          {assistantOpen && <div className="assistant-panel"><div className="assistant-title"><span className="sparkle">✦</span><b>AI Director</b><span className="beta">AI PLAN</span></div><p>Describe your goal. AI will analyze the current composition and selected layer, then propose validated, editable changes. Nothing is applied until you review and approve the plan.</p><div className="assistant-prompt"><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe the motion design you want..." /><button type="button" onClick={() => void runAiTask()} disabled={!prompt.trim() || aiBusy} title="Send request to the selected AI provider">{aiBusy ? "…" : "↑"}</button></div>{aiResponse && <div className="ai-response"><div className="provider-settings-heading">AI EDIT PLAN <span>{aiResponse.provider_id} · {aiResponse.model_id}</span></div>{aiPreview ? <><b>{aiPreview.summary}</b><ul>{aiPreview.changes.map((change, index) => <li key={index}>{change}</li>)}</ul><div className="ai-preview-tools"><button type="button" onClick={() => void renderAiPlanPreview()} disabled={aiPreviewBusy}>{aiPreviewBusy ? "Rendering…" : "Render visual preview"}</button><span>At playhead · {previewTime.toFixed(2)}s</span></div>{aiPreviewImage && <div className="ai-preview-frame"><img src={aiPreviewImage} alt="Rendered frame of the proposed AI edit plan" /><small>Rendered from the proposed project. The current project is unchanged.</small></div>}<div className="provider-form-actions"><button type="button" onClick={applyAiPlan}>Review & apply</button><button type="button" className="provider-secondary" onClick={() => { setAiPreview(null); setAiPreviewImage(null); }}>Reject plan</button></div></> : <><p>{aiPlanError ? "Plan validation failed: " + aiPlanError : "The provider response could not be prepared as an editable plan."}</p><details><summary>Show raw AI response</summary><pre>{aiResponse.text}</pre></details></>}<small>Estimated cost: ${(aiResponse.estimated_cost_micros / 1_000_000).toFixed(6)} · {aiResponse.usage_estimated ? "some token usage was estimated" : "provider-reported token usage"}{aiResponse.billing_note ? " · " + aiResponse.billing_note : ""}</small></div>}<button type="button" className="provider-button" onClick={() => setProviderSettingsOpen((open) => !open)}>{providerSettingsOpen ? "Hide provider settings" : "Configure AI providers"} <span>{providerSettingsOpen ? "−" : "→"}</span></button>
             {providerSettingsOpen && <div className="provider-settings">
               <div className="provider-settings-heading">CONNECTED PROVIDERS <span>{aiProviders.length}</span></div>
               {aiProviders.length === 0 ? <p className="provider-empty">No providers configured yet.</p> : aiProviders.map((provider) => <div className="provider-row" key={provider.id}>
