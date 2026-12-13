@@ -48,6 +48,8 @@ pub struct TextLayer {
     pub motion_path: Option<BezierMotionPath>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mask: Option<AlphaMask>,
+    #[serde(default)]
+    pub blur_radius: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -70,6 +72,8 @@ pub struct ShapeLayer {
     pub motion_path: Option<BezierMotionPath>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mask: Option<AlphaMask>,
+    #[serde(default)]
+    pub blur_radius: f64,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -448,6 +452,8 @@ pub enum ProjectError {
     InvalidGradientAngle,
     #[error("alpha mask dimensions and position must be finite, with positive dimensions")]
     InvalidMask,
+    #[error("Gaussian blur radius must be finite and between 0 and 64 pixels")]
+    InvalidBlurRadius,
     #[error("Bezier motion path must contain at least one segment")]
     EmptyMotionPath,
     #[error("Bezier motion path contains invalid time or coordinates")]
@@ -508,6 +514,7 @@ impl Project {
                     if let Some(mask) = &text.mask {
                         mask.validate()?;
                     }
+                    validate_blur_radius(text.blur_radius)?;
                 }
                 Layer::Shape(shape) => {
                     validate_common(
@@ -534,6 +541,7 @@ impl Project {
                     if let Some(mask) = &shape.mask {
                         mask.validate()?;
                     }
+                    validate_blur_radius(shape.blur_radius)?;
                 }
             }
         }
@@ -562,6 +570,13 @@ impl Project {
             _ => None,
         })
     }
+}
+
+fn validate_blur_radius(radius: f64) -> Result<(), ProjectError> {
+    if !radius.is_finite() || !(0.0..=64.0).contains(&radius) {
+        return Err(ProjectError::InvalidBlurRadius);
+    }
+    Ok(())
 }
 
 fn validate_transform(transform: Transform) -> Result<(), ProjectError> {
@@ -639,6 +654,7 @@ mod tests {
                     blend_mode: BlendMode::Normal,
                     motion_path: None,
                     mask: None,
+            blur_radius: 0.0,
                     animation: TransformAnimation {
                         x: ScalarTrack {
                             keyframes: vec![
@@ -803,6 +819,15 @@ mod tests {
         let inverted = AlphaMask { inverted: true, ..mask };
         assert!(!inverted.contains(0.0, 0.0));
         assert!(inverted.contains(60.0, 0.0));
+    }
+
+    #[test]
+    fn rejects_non_finite_or_excessive_blur_radius() {
+        let mut project = sample_project();
+        if let Layer::Text(layer) = &mut project.composition.layers[0] {
+            layer.blur_radius = 65.0;
+        }
+        assert_eq!(project.validate(), Err(ProjectError::InvalidBlurRadius));
     }
 
     #[test]
