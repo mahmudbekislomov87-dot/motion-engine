@@ -77,7 +77,7 @@ Status marks indicate code currently present in the repository; they do not impl
 - [ ] Preview/review/apply/refine/reject workflow for multi-step AI edits
 - [ ] Undoable AI operations and clear change summaries
 - [ ] AI-assisted layout, animation, effects, tracking, compositing, and troubleshooting
-- [ ] Mock-provider tests; CI must not require live paid API calls
+- [ ] Mock-provider HTTP tests; CI must not require live paid API calls
 
 ## Milestone 5 — 3D scene and motion graphics
 
