@@ -307,6 +307,11 @@ function App() {
         const previousEnd = Number(layer.end_seconds ?? newDuration);
         layer.start_seconds = Math.max(0, Math.min(previousStart, newDuration - 0.01));
         layer.end_seconds = Math.min(newDuration, Math.max(layer.start_seconds + 0.01, previousEnd));
+        if (layer.kind === "audio") {
+          const clipDuration = layer.end_seconds - layer.start_seconds;
+          layer.fade_in_seconds = Math.min(Number(layer.fade_in_seconds ?? 0), clipDuration);
+          layer.fade_out_seconds = Math.min(Number(layer.fade_out_seconds ?? 0), clipDuration);
+        }
         for (const track of Object.values(layer.animation ?? {}) as Array<{ keyframes?: Array<{ time_seconds: number }> }>) {
           if (track.keyframes) track.keyframes = track.keyframes.filter((frame) => frame.time_seconds <= newDuration);
         }
@@ -397,6 +402,11 @@ function App() {
       layer.start_seconds = Math.max(0, Math.min(layer.end_seconds - 0.01, value));
     } else {
       layer.end_seconds = Math.min(next.composition.duration_seconds, Math.max(layer.start_seconds + 0.01, value));
+    }
+    if (layer.kind === "audio") {
+      const clipDuration = layer.end_seconds - layer.start_seconds;
+      layer.fade_in_seconds = Math.min(Number(layer.fade_in_seconds ?? 0), clipDuration);
+      layer.fade_out_seconds = Math.min(Number(layer.fade_out_seconds ?? 0), clipDuration);
     }
     commitProject(JSON.stringify(next));
     setProjectMessage("Layer timing updated");
