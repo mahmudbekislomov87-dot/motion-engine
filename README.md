@@ -89,7 +89,8 @@ A Windows x64 package has been built in GitHub Actions and passed a stdio smoke 
 
 ```text
 crates/motion-core/      Rust scene and animation foundation
-crates/motion-renderer/  CPU frame renderer and MP4 export\ncrates/motion-ai/       Provider configuration, capability routing, and budget policy
+crates/motion-renderer/  CPU frame renderer and MP4 export
+crates/motion-ai/       Provider configuration, capability routing, and budget policy
 apps/desktop/            Tauri + React desktop studio
 python/motion_mcp/       Optional MCP integration
 packaging/windows/       Windows installer and setup documentation
