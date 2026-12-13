@@ -78,6 +78,25 @@ class ProjectValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Opacity keyframe"):
             _validate_project(project)
 
+    def test_accepts_valid_shape_gradient(self):
+        project = valid_project()
+        project["composition"]["layers"][0]["gradient"] = {
+            "start": {"r": 1.0, "g": 0.0, "b": 0.0, "a": 1.0},
+            "end": {"r": 0.0, "g": 0.0, "b": 1.0, "a": 1.0},
+            "angle_degrees": 45.0,
+        }
+        _validate_project(project)
+
+    def test_rejects_gradient_color_out_of_range(self):
+        project = valid_project()
+        project["composition"]["layers"][0]["gradient"] = {
+            "start": {"r": 2.0, "g": 0.0, "b": 0.0, "a": 1.0},
+            "end": {"r": 0.0, "g": 0.0, "b": 1.0, "a": 1.0},
+            "angle_degrees": 0.0,
+        }
+        with self.assertRaisesRegex(ValueError, "between 0 and 1"):
+            _validate_project(project)
+
     def test_rejects_unknown_schema_version(self):
         project = valid_project()
         project["schema_version"] = "99.0"
