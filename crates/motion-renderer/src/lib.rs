@@ -478,6 +478,7 @@ mod tests {
             &ShapeKind::Ellipse,
             Color::default(),
             None,
+            None,
             BlendMode::Normal,
             Transform { x: 5.0, y: 5.0, opacity: 0.0, ..Transform::default() },
         );
