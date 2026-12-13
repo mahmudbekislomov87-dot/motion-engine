@@ -214,8 +214,24 @@ class ProjectValidationTests(unittest.TestCase):
             "width": 60.0,
             "height": 40.0,
             "inverted": False,
+            "feather": 12.5,
         }
         _validate_project(project)
+
+    def test_rejects_excessive_mask_feather(self):
+        project = valid_project()
+        project["composition"]["layers"][0]["mask"] = {
+            "shape": "ellipse",
+            "x": 0.0,
+            "y": 0.0,
+            "width": 60.0,
+            "height": 40.0,
+            "inverted": False,
+            "feather": 257.0,
+        }
+        with self.assertRaisesRegex(ValueError, "mask.feather"):
+            _validate_project(project)
+
 
     def test_rejects_invalid_alpha_mask_shape(self):
         project = valid_project()
