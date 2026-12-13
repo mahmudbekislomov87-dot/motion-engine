@@ -1,6 +1,6 @@
 # Roadmap
 
-The roadmap builds a professional motion-design studio whose defining advantage is deeply integrated AI assistance. AI and manual editing must operate on the same editable project and the same engine capabilities.
+The roadmap builds a professional motion-design studio whose foundation is an independent professional editing engine. AI is an optional interface to that engine, never its prerequisite. AI and manual editing must operate on the same editable project and the same engine capabilities.
 
 Status marks indicate code currently present in the repository; they do not imply complete end-to-end validation or professional production readiness.
 
@@ -79,7 +79,8 @@ Status marks indicate code currently present in the repository; they do not impl
 - [x] Initial AI Director prompt includes composition settings, layer summaries, and selected-layer context
 - [x] Broader project-aware context: timeline ranges, animation tracks, effect stacks, asset metadata, and render-queue state (without local output paths)
 - [x] Natural-language brief to versioned structured edit-plan response (bounded first operation set)
-- [ ] Typed engine command layer shared by AI and manual operations
+- [ ] Typed engine command layer shared by AI and manual operations; it must remain available with AI disabled
+- [ ] Add an AI-disabled integration test proving project open/edit/save/preview/render paths do not initialize or contact providers
 - [x] Validate AI edit plans (text/shape creation, timing, fill, blur/glow, transforms, keyframes, geometric alpha masks, track mattes, and blend modes) against project schema and render a proposed frame before applying
 - [x] Review/apply/reject bounded AI edit plans; applied changes enter project undo history
 - [ ] Refine an existing plan conversationally and compare successive revisions
@@ -131,7 +132,8 @@ Status marks indicate code currently present in the repository; they do not impl
 ## Product constraints
 
 - Professional capabilities must remain accessible through direct manual controls.
-- AI is deeply integrated but optional; core editing and local rendering do not require an AI provider.
+- The professional editing engine is the primary product; AI is an optional interface. Core editing, project files, preview, and local rendering do not require an AI provider.
+- No provider SDK, API key, network connection, or AI account may be required to launch the studio or use manual editing.
 - AI and manual workflows operate on the same project model and engine.
 - AI creates editable project elements, not only flattened output.
 - No silent paid provider fallback or unexpected API spending.
