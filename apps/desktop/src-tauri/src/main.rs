@@ -1031,7 +1031,7 @@ fn preview_ai_edit_plan(project_json: String, plan_json: String) -> Result<AiEdi
                 if !["text","shape"].contains(&layer.get("kind").and_then(|value| value.as_str()).unwrap_or("")) {
                     return Err(format!("Layer {layer_id} does not support these visual effects."));
                 }
-                layer[&effect] = serde_json::json!(value);
+                layer.as_object_mut().ok_or("AI target layer is invalid.")?.insert(effect.clone(), serde_json::json!(value));
                 changes.push(format!("Set {effect} to {value:.1} on layer {layer_id}"));
             }
             AiEditOperation::SetTransform { layer_id, property, value } => {
@@ -1261,6 +1261,24 @@ mod ai_edit_plan_tests {
         project.validate().unwrap();
         assert_eq!(project.composition.layers.len(), 2);
         assert_eq!(preview.changes.len(), 3);
+    }
+
+    #[test]
+    fn previews_fill_and_effect_edits_on_supported_layers() {
+        let plan = serde_json::json!({
+            "version":1,
+            "summary":"Style the title",
+            "operations":[
+                {"op":"add_text","id":"styled-title","text":"HELLO","font_size":64.0,"fill":"#FFFFFF","start_seconds":0.0,"end_seconds":5.0,"x":100.0,"y":100.0},
+                {"op":"set_fill","layer_id":"styled-title","fill":"#22AA88"},
+                {"op":"set_effect","layer_id":"styled-title","effect":"glow_radius","value":18.0},
+                {"op":"set_effect","layer_id":"styled-title","effect":"blur_radius","value":2.0}
+            ]
+        });
+        let preview = preview_ai_edit_plan(empty_project(), plan.to_string()).unwrap();
+        let project: Project = serde_json::from_str(&preview.project_json).unwrap();
+        project.validate().unwrap();
+        assert_eq!(preview.changes.len(), 4);
     }
 
     #[test]
