@@ -940,10 +940,19 @@ fn ai_plan_layer_mut<'a>(project: &'a mut serde_json::Value, layer_id: &str) -> 
 }
 
 #[tauri::command]
+fn strip_ai_json_fence(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    let Some(after_open) = trimmed.strip_prefix("```") else { return trimmed; };
+    let after_language = after_open.strip_prefix("json")
+        .or_else(|| after_open.strip_prefix("JSON"))
+        .unwrap_or(after_open);
+    after_language.strip_suffix("```").unwrap_or(after_language).trim()
+}
+
 fn preview_ai_edit_plan(project_json: String, plan_json: String) -> Result<AiEditPreview, String> {
     let mut project: serde_json::Value = serde_json::from_str(&project_json)
         .map_err(|error| format!("Current project JSON is invalid: {error}"))?;
-    let plan_text = plan_json.trim();
+    let plan_text = strip_ai_json_fence(&plan_json);
     let plan: AiEditPlan = serde_json::from_str(plan_text)
         .map_err(|error| format!("AI response is not a valid editable plan: {error}"))?;
     if plan.version != 1 { return Err("Unsupported AI edit-plan version.".into()); }
@@ -1262,6 +1271,23 @@ mod ai_edit_plan_tests {
             "name":"AI Plan Test",
             "composition":{"width":1920,"height":1080,"fps":30.0,"duration_seconds":10.0,"layers":[]}
         }).to_string()
+    }
+
+    #[test]
+    fn accepts_json_code_fences_from_ai_providers() {
+        let plan = serde_json::json!({
+            "version":1,
+            "summary":"Fenced plan",
+            "operations":[
+                {"op":"add_text","id":"fenced-title","text":"HELLO","font_size":48.0,"fill":"#FFFFFF","start_seconds":0.0,"end_seconds":4.0,"x":100.0,"y":100.0}
+            ]
+        });
+        let fenced = format!("```json{}{}{}", char::from(10), plan, char::from(10));
+        let fenced = format!("{}{}", fenced, "```");
+        let preview = preview_ai_edit_plan(empty_project(), fenced).unwrap();
+        let project: Project = serde_json::from_str(&preview.project_json).unwrap();
+        project.validate().unwrap();
+        assert_eq!(project.composition.layers.len(), 1);
     }
 
     #[test]
