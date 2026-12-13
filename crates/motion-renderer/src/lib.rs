@@ -4,7 +4,7 @@
 //! yet a GPU renderer or a full professional compositing pipeline.
 
 use fontdue::{Font, FontSettings};
-use motion_core::{AlphaMask, BlendMode, Color, Layer, LinearGradient, Project, ShapeKind, Transform};
+use motion_core::{AlphaMask, BlendMode, Color, DropShadow, Layer, LinearGradient, Project, ShapeKind, Transform};
 use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
@@ -98,7 +98,7 @@ fn render_frame_with_font(
                 let transform = text.animation.evaluate_with_motion_path(
                     time_seconds, text.transform, text.motion_path.as_ref(),
                 );
-                if text.blur_radius > 0.0 || text.glow_radius > 0.0 {
+                if text.blur_radius > 0.0 || text.glow_radius > 0.0 || text.drop_shadow.is_some() {
                     let mut layer_pixels = vec![0_u8; byte_count];
                     draw_text(
                         &mut layer_pixels, width, height, &font, &text.text,
@@ -106,7 +106,7 @@ fn render_frame_with_font(
                     );
                     composite_layer_effects(
                         &mut pixels, &layer_pixels, width, height,
-                        text.blur_radius, text.glow_radius, text.blend_mode,
+                        text.blur_radius, text.glow_radius, text.drop_shadow, text.blend_mode,
                     );
                 } else {
                     draw_text(
@@ -122,7 +122,7 @@ fn render_frame_with_font(
                 let transform = shape.animation.evaluate_with_motion_path(
                     time_seconds, shape.transform, shape.motion_path.as_ref(),
                 );
-                if shape.blur_radius > 0.0 || shape.glow_radius > 0.0 {
+                if shape.blur_radius > 0.0 || shape.glow_radius > 0.0 || shape.drop_shadow.is_some() {
                     let mut layer_pixels = vec![0_u8; byte_count];
                     draw_shape(
                         &mut layer_pixels, width, height, shape.width, shape.height,
@@ -131,7 +131,7 @@ fn render_frame_with_font(
                     );
                     composite_layer_effects(
                         &mut pixels, &layer_pixels, width, height,
-                        shape.blur_radius, shape.glow_radius, shape.blend_mode,
+                        shape.blur_radius, shape.glow_radius, shape.drop_shadow, shape.blend_mode,
                     );
                 } else {
                     draw_shape(
@@ -486,6 +486,41 @@ fn gaussian_blur_rgba(pixels: &mut [u8], width: usize, height: usize, sigma: f64
     }
 }
 
+/// Create a colored, offset alpha silhouette for a drop shadow.
+/// Offsets are rounded to the nearest pixel before optional Gaussian blur.
+fn create_drop_shadow(
+    source: &[u8],
+    width: usize,
+    height: usize,
+    shadow: DropShadow,
+) -> Vec<u8> {
+    let mut output = vec![0_u8; source.len()];
+    let color = color_to_u8(shadow.color);
+    let offset_x = shadow.offset_x.round() as isize;
+    let offset_y = shadow.offset_y.round() as isize;
+    for source_y in 0..height {
+        for source_x in 0..width {
+            let source_index = (source_y * width + source_x) * 4;
+            let source_alpha = source[source_index + 3];
+            if source_alpha == 0 { continue; }
+            let target_x = source_x as isize + offset_x;
+            let target_y = source_y as isize + offset_y;
+            if target_x < 0 || target_y < 0
+                || target_x >= width as isize || target_y >= height as isize
+            {
+                continue;
+            }
+            let target_index = (target_y as usize * width + target_x as usize) * 4;
+            output[target_index] = color[0];
+            output[target_index + 1] = color[1];
+            output[target_index + 2] = color[2];
+            output[target_index + 3] = ((source_alpha as f64) * (color[3] as f64 / 255.0))
+                .round() as u8;
+        }
+    }
+    output
+}
+
 /// Composite a rendered layer with optional outer glow and Gaussian blur.
 /// Glow is generated from the layer alpha, blurred, additively composited,
 /// then the original layer is composited on top.
@@ -496,8 +531,16 @@ fn composite_layer_effects(
     height: usize,
     blur_radius: f64,
     glow_radius: f64,
+    drop_shadow: Option<DropShadow>,
     blend_mode: BlendMode,
 ) {
+    if let Some(shadow) = drop_shadow {
+        let mut shadow_pixels = create_drop_shadow(source, width, height, shadow);
+        if shadow.blur_radius > 0.0 {
+            gaussian_blur_rgba(&mut shadow_pixels, width, height, shadow.blur_radius);
+        }
+        composite_layer(destination, &shadow_pixels, width, height, BlendMode::Normal);
+    }
     if glow_radius > 0.0 {
         let mut glow = source.to_vec();
         gaussian_blur_rgba(&mut glow, width, height, glow_radius);
@@ -672,11 +715,26 @@ mod tests {
         source[2 * 4..2 * 4 + 4].copy_from_slice(&[255, 40, 10, 255]);
         let mut destination = vec![0_u8; source.len()];
         composite_layer_effects(
-            &mut destination, &source, 5, 1, 0.0, 1.0, BlendMode::Normal,
+            &mut destination, &source, 5, 1, 0.0, 1.0, None, BlendMode::Normal,
         );
         assert!(destination[1 * 4 + 3] > 0, "glow should spread to the left");
         assert!(destination[3 * 4 + 3] > 0, "glow should spread to the right");
         assert!(destination[2 * 4 + 3] >= source[2 * 4 + 3]);
+    }
+
+    #[test]
+    fn drop_shadow_is_offset_and_keeps_its_own_color() {
+        let mut source = vec![0_u8; 5 * 4];
+        source[1 * 4..1 * 4 + 4].copy_from_slice(&[255, 255, 255, 255]);
+        let shadow = DropShadow {
+            color: Color { r: 1.0, g: 0.0, b: 0.0, a: 0.5 },
+            offset_x: 2.0,
+            offset_y: 0.0,
+            blur_radius: 0.0,
+        };
+        let shadow_pixels = create_drop_shadow(&source, 5, 1, shadow);
+        assert_eq!(&shadow_pixels[3 * 4..3 * 4 + 4], &[255, 0, 0, 128]);
+        assert_eq!(&shadow_pixels[1 * 4..1 * 4 + 4], &[0, 0, 0, 0]);
     }
 
     #[test]
