@@ -21,7 +21,6 @@ fn engine_status() -> serde_json::Value {
             "gradients and blend modes",
             "masks, blur, glow and drop shadows",
             "track mattes",
-            "PNG frame preview",
             "validated project file open and save",
             "PNG composition frame preview",
             "FFmpeg-backed MP4 export"
