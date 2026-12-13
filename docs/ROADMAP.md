@@ -39,7 +39,7 @@
 ## Milestone 4 — Advanced 2D, compositing, and VFX
 - [ ] Bezier motion paths
 - [ ] Masks and blend modes
-- [ ] Gradients and shape fills
+- [x] Linear gradients on rectangle and ellipse shape layers
 - [ ] Advanced typography controls
 - [ ] Render graph and compositing
 - [ ] Blur, glow, color adjustments, and particles
