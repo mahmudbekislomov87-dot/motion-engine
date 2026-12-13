@@ -6,10 +6,7 @@ type Panel = "media" | "effects" | "text";
 type EngineStatus = { name: string; renderer: string; available: boolean; projectSchema: string };
 type Layer = { id: number; name: string; kind: string; color: string };
 
-const initialLayers: Layer[] = [
-  { id: 1, name: "Title — Intro", kind: "Text", color: "#8b7cff" },
-  { id: 2, name: "Background", kind: "Shape", color: "#4b9d8d" },
-];
+const initialLayers: Layer[] = [];
 
 function App() {
   const [activePanel, setActivePanel] = useState<Panel>("media");
@@ -50,6 +47,15 @@ function App() {
       const loaded = await invoke<string>("load_project", { filePath: selected });
       const parsed = JSON.parse(loaded) as { name?: string };
       setProjectJson(loaded);
+      const document = JSON.parse(loaded) as { composition?: { layers?: Array<{ id: string; kind: string; text?: string }> } };
+      const loadedLayers = (document.composition?.layers ?? []).map((layer, index) => ({
+        id: index + 1,
+        name: layer.kind === "text" ? (layer.text || "Text layer") : "Shape layer",
+        kind: layer.kind === "text" ? "Text" : "Shape",
+        color: layer.kind === "text" ? "#8b7cff" : "#4b9d8d",
+      }));
+      setLayers(loadedLayers);
+      setSelectedLayer(loadedLayers[0]?.id ?? 0);
       setProjectPath(selected);
       setProjectMessage(`Opened ${parsed.name ?? "project"}`);
     } catch (error) {
@@ -67,9 +73,29 @@ function App() {
 
   const addLayer = (kind: "Text" | "Shape") => {
     const id = Math.max(0, ...layers.map((layer) => layer.id)) + 1;
+    const layerId = `${kind.toLowerCase()}-${Date.now()}-${id}`;
+    const next = JSON.parse(projectJson) as {
+      name: string;
+      composition: { width: number; height: number; fps: number; duration_seconds: number; layers: Array<Record<string, unknown>> };
+    };
+    const common = {
+      id: layerId,
+      start_seconds: 0,
+      end_seconds: next.composition.duration_seconds,
+      transform: { x: next.composition.width / 2, y: next.composition.height / 2, scale_x: 1, scale_y: 1, rotation_degrees: 0, opacity: 1 },
+      animation: {},
+      blend_mode: "normal",
+      blur_radius: 0,
+      glow_radius: 0,
+    };
+    const projectLayer = kind === "Text"
+      ? { kind: "text", ...common, text: "New text", font_family: "Arial", font_size: 72, fill: { r: 1, g: 1, b: 1, a: 1 } }
+      : { kind: "shape", ...common, shape: "rectangle", width: 320, height: 180, fill: { r: 0.45, g: 0.35, b: 0.95, a: 1 } };
+    next.composition.layers.unshift(projectLayer);
+    setProjectJson(JSON.stringify(next));
     const layer = {
       id,
-      name: kind === "Text" ? "New text layer" : "New shape layer",
+      name: kind === "Text" ? "New text" : "New rectangle",
       kind,
       color: kind === "Text" ? "#8b7cff" : "#4b9d8d",
     };
