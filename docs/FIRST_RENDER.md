@@ -8,7 +8,7 @@ This guide uses the local CPU renderer to export a project JSON file to MP4.
 - FFmpeg installed and available on PATH, or pass its executable path
 - A TrueType/OpenType font file (.ttf/.otf)
 
-The renderer currently supports text, solid-color rectangles and ellipses, optional linear gradients on shape layers, cubic Bezier motion paths for text and shape layers, Normal/Multiply/Screen/Add/Overlay layer blending, 2D position/scale/rotation/opacity, and the core keyframe easing modes. It is a basic CPU renderer, not a full After Effects replacement.
+The renderer currently supports text, solid-color rectangles and ellipses, optional linear gradients on shape layers, cubic Bezier motion paths for text and shape layers, Normal/Multiply/Screen/Add/Overlay layer blending, local-space rectangle/ellipse alpha masks with inversion, 2D position/scale/rotation/opacity, and the core keyframe easing modes. It is a basic CPU renderer, not a full After Effects replacement.
 
 ## Build
 
@@ -59,6 +59,6 @@ Configure these environment variables before starting the MCP server:
 - `MOTION_RENDER_BIN`: full path to `motion-render.exe` (for example, `C:\path\to\motion-engine\target\release\motion-render.exe`). If omitted, `motion-render` must be available on PATH.
 - `MOTION_FFMPEG_BIN`: optional full path to FFmpeg. If omitted, the renderer looks for `ffmpeg` on PATH.
 
-Available MCP tools include `create_project`, `add_text_layer`, `add_shape_layer`, `set_linear_gradient`, `clear_gradient`, `set_blend_mode`, `set_bezier_motion_path`, `clear_motion_path`, `set_transform`, `set_keyframe`, `remove_layer`, `reorder_layer`, `validate_project`, `preview_project`, and `render_project`. Project, font, preview, and output paths are relative to the configured workspace. Paths that escape the workspace are rejected. Existing project, preview, and video files are not overwritten unless the relevant `overwrite=true` option is explicitly requested.
+Available MCP tools include `create_project`, `add_text_layer`, `add_shape_layer`, `set_linear_gradient`, `clear_gradient`, `set_blend_mode`, `set_alpha_mask`, `clear_alpha_mask`, `set_bezier_motion_path`, `clear_motion_path`, `set_transform`, `set_keyframe`, `remove_layer`, `reorder_layer`, `validate_project`, `preview_project`, and `render_project`. Project, font, preview, and output paths are relative to the configured workspace. Paths that escape the workspace are rejected. Existing project, preview, and video files are not overwritten unless the relevant `overwrite=true` option is explicitly requested.
 
 The project-editing bridge currently validates the 0.2 JSON schema in Python before atomic writes; the Rust core independently validates projects before rendering. PNG preview uses the Rust CPU renderer at a requested timeline time. This remains an early 2D prototype, not a complete professional editor.
