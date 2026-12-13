@@ -43,6 +43,8 @@ pub enum RenderError {
     FfmpegFailed(String),
     #[error("invalid frame rate or frame count")]
     InvalidFrameRate,
+    #[error("frame dimensions exceed the renderer safety limit")]
+    FrameTooLarge,
 }
 
 /// Render one composition frame to RGBA8 pixels. The returned buffer is
@@ -76,7 +78,12 @@ fn render_frame_with_font(
 ) -> Result<Vec<u8>, RenderError> {
     let width = project.composition.width as usize;
     let height = project.composition.height as usize;
-    let mut pixels = vec![0_u8; width * height * 4];
+    let pixel_count = width.checked_mul(height).ok_or(RenderError::FrameTooLarge)?;
+    if pixel_count > 40_000_000 {
+        return Err(RenderError::FrameTooLarge);
+    }
+    let byte_count = pixel_count.checked_mul(4).ok_or(RenderError::FrameTooLarge)?;
+    let mut pixels = vec![0_u8; byte_count];
     let bg = color_to_u8(options.background);
     for pixel in pixels.chunks_exact_mut(4) {
         pixel.copy_from_slice(&bg);
@@ -345,6 +352,40 @@ fn blend_pixel(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn draws_a_rectangle_into_the_frame_buffer() {
+        let mut pixels = vec![0_u8; 10 * 10 * 4];
+        draw_shape(
+            &mut pixels,
+            10,
+            10,
+            4.0,
+            4.0,
+            &ShapeKind::Rectangle,
+            Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 },
+            Transform { x: 5.0, y: 5.0, ..Transform::default() },
+        );
+        let center = (5 * 10 + 5) * 4;
+        assert_eq!(&pixels[center..center + 4], &[255, 0, 0, 255]);
+        assert_eq!(&pixels[0..4], &[0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn transparent_transform_does_not_draw() {
+        let mut pixels = vec![0_u8; 10 * 10 * 4];
+        draw_shape(
+            &mut pixels,
+            10,
+            10,
+            4.0,
+            4.0,
+            &ShapeKind::Ellipse,
+            Color::default(),
+            Transform { x: 5.0, y: 5.0, opacity: 0.0, ..Transform::default() },
+        );
+        assert!(pixels.iter().all(|value| *value == 0));
+    }
 
     #[test]
     fn background_color_is_written_to_every_pixel() {
