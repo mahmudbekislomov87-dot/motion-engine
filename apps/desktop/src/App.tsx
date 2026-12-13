@@ -805,10 +805,20 @@ function App() {
   };
 
   const updateSelectedDimension = (field: "width" | "height" | "font_size", value: number) => {
-    if (!Number.isFinite(value) || value <= 0 || selectedIndex < 0) return;
-    const next = JSON.parse(projectJson) as typeof initialProject;
-    next.composition.layers[selectedIndex][field] = value;
-    commitProject(JSON.stringify(next));
+    if (!Number.isFinite(value) || value <= 0 || selectedIndex < 0 || !selectedProjectLayer) return;
+    if (field === "font_size") {
+      if (selectedProjectLayer.kind !== "text") return;
+      void applyProjectCommand({
+        command: "set_text_font_size", layer_id: String(selectedProjectLayer.id), font_size: value,
+      });
+      return;
+    }
+    if (selectedProjectLayer.kind !== "shape") return;
+    const width = field === "width" ? value : Number(selectedProjectLayer.width);
+    const height = field === "height" ? value : Number(selectedProjectLayer.height);
+    void applyProjectCommand({
+      command: "set_shape_dimensions", layer_id: String(selectedProjectLayer.id), width, height,
+    });
   };
 
   const updateSelectedColor = (hex: string) => {
