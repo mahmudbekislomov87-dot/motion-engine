@@ -67,6 +67,7 @@
 - [x] Portable project media library with import and removal
 - [x] Place still images on the timeline with transform animation and preview/export
 - [x] Add initial video clip layer model, source offset, playback rate, transform animation, and FFmpeg frame compositing
+- [x] Probe optional video dimensions/duration with ffprobe and auto-fit video layers to composition bounds
 - [x] Add audio clip layer model with source trims, speed, volume, fades, and safe asset paths
 - [x] Mix multiple audio clips into MP4 exports through FFmpeg
 - [x] Generate audio waveform peak data and display it in timeline clips
