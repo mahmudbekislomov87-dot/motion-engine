@@ -5,6 +5,7 @@ use motion_renderer::{export_mp4_with_assets, image_dimensions, render_frame_wit
 use base64::Engine as _;
 use std::fs;
 use std::path::PathBuf;
+use std::process::Command;
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 struct MediaAsset {
@@ -115,7 +116,7 @@ fn delete_project_media(asset_id: String, project_path: String, project_json: St
         .ok_or_else(|| "Media asset was not found in this project.".to_string())?;
     let asset = &assets[index];
     let project = parse_valid_project(&project_json)?;
-    if project.composition.layers.iter().any(|layer| matches!(layer, Layer::Image(image) if image.source == asset.relative_path) || matches!(layer, Layer::Video(video) if video.source == asset.relative_path)) {
+    if project.composition.layers.iter().any(|layer| matches!(layer, Layer::Image(image) if image.source == asset.relative_path) || matches!(layer, Layer::Video(video) if video.source == asset.relative_path) || matches!(layer, Layer::Audio(audio) if audio.source == asset.relative_path)) {
         return Err("This media asset is used by a timeline layer. Remove that layer before deleting the asset.".into());
     }
     let asset = assets.remove(index);
@@ -142,6 +143,52 @@ fn delete_project_media(asset_id: String, project_path: String, project_json: St
 }
 
 #[tauri::command]
+fn audio_waveform(asset_id: String, project_path: String, ffmpeg_path: String) -> Result<Vec<f32>, String> {
+    let folder = media_folder(&project_path)?;
+    let assets = read_media_manifest(&folder)?;
+    let asset = assets.iter().find(|item| item.id == asset_id && item.kind == "audio")
+        .ok_or_else(|| "Audio asset was not found in this project.".to_string())?;
+    let ffmpeg = PathBuf::from(ffmpeg_path);
+    if !ffmpeg.is_file() {
+        return Err(format!("FFmpeg executable does not exist: {}", ffmpeg.display()));
+    }
+    let project = PathBuf::from(&project_path);
+    let root = project.parent().ok_or_else(|| "Project folder could not be resolved.".to_string())?
+        .canonicalize().map_err(|error| format!("Could not resolve project folder: {error}"))?;
+    let media_path = root.join(&asset.relative_path).canonicalize()
+        .map_err(|error| format!("Could not resolve audio asset: {error}"))?;
+    if !media_path.starts_with(&root) || !media_path.is_file() {
+        return Err("Audio asset path is outside the project folder or missing.".into());
+    }
+    let result = Command::new(&ffmpeg)
+        .arg("-hide_banner").arg("-loglevel").arg("error")
+        .arg("-i").arg(&media_path)
+        .arg("-vn").arg("-t").arg("3600")
+        .arg("-ac").arg("1").arg("-ar").arg("2000")
+        .arg("-f").arg("f32le").arg("pipe:1")
+        .output().map_err(|error| format!("Could not start FFmpeg: {error}"))?;
+    if !result.status.success() {
+        return Err(format!("FFmpeg audio analysis failed: {}", String::from_utf8_lossy(&result.stderr).trim()));
+    }
+    let samples = result.stdout.chunks_exact(4)
+        .map(|bytes| f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]).abs())
+        .filter(|sample| sample.is_finite())
+        .collect::<Vec<_>>();
+    if samples.is_empty() {
+        return Err("No decodable audio samples were found.".into());
+    }
+    let bar_count = 160_usize.min(samples.len());
+    let mut peaks = Vec::with_capacity(bar_count);
+    for bar in 0..bar_count {
+        let start = bar * samples.len() / bar_count;
+        let end = ((bar + 1) * samples.len() / bar_count).max(start + 1);
+        let peak = samples[start..end.min(samples.len())].iter().copied().fold(0.0_f32, f32::max);
+        peaks.push(peak.clamp(0.0, 1.0));
+    }
+    Ok(peaks)
+}
+
+#[tauri::command]
 fn engine_status() -> serde_json::Value {
     serde_json::json!({
         "name": "Motion Engine",
@@ -160,13 +207,15 @@ fn engine_status() -> serde_json::Value {
             "portable project media import, listing and removal",
             "still image layers with transform animation and PNG preview",
             "video clip layers with FFmpeg frame decoding and MP4 compositing",
+            "audio clips with trim, source offset, playback speed, volume, fades and FFmpeg mixing",
+            "audio waveform analysis with FFmpeg",
             "PNG composition frame preview",
             "FFmpeg-backed MP4 export"
         ],
         "limitations": [
             "3D rendering is not implemented",
             "GPU acceleration is not implemented",
-            "audio timeline and waveform editing are not implemented",
+            "real-time audio playback and waveform caching are not implemented",
             "video frame caching and continuous playback are not implemented"
         ]
     })
@@ -366,6 +415,7 @@ fn main() {
             import_project_media,
             list_project_media,
             delete_project_media,
+            audio_waveform,
             validate_project,
             save_project,
             load_project,
