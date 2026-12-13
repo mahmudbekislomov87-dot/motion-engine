@@ -904,8 +904,8 @@ struct AiEditPreview {
 
 fn ai_plan_color(value: &str) -> Result<serde_json::Value, String> {
     let hex = value.strip_prefix('#').unwrap_or(value);
-    if hex.len() != 6 && hex.len() != 8 {
-        return Err("AI plan colors must use #RRGGBB or #RRGGBBAA.".into());
+    if (hex.len() != 6 && hex.len() != 8) || !hex.is_ascii() {
+        return Err("AI plan colors must use ASCII #RRGGBB or #RRGGBBAA.".into());
     }
     let parse = |start: usize| u8::from_str_radix(&hex[start..start + 2], 16)
         .map(|part| part as f64 / 255.0)
@@ -914,6 +914,19 @@ fn ai_plan_color(value: &str) -> Result<serde_json::Value, String> {
         "r": parse(0)?, "g": parse(2)?, "b": parse(4)?,
         "a": if hex.len() == 8 { parse(6)? } else { 1.0 }
     }))
+}
+
+fn validate_ai_transform_value(property: &str, value: f64) -> Result<(), String> {
+    if !value.is_finite() { return Err("AI transform values must be finite.".into()); }
+    let valid = match property {
+        "x" | "y" => (-1_000_000.0..=1_000_000.0).contains(&value),
+        "scale_x" | "scale_y" => (-100.0..=100.0).contains(&value),
+        "rotation_degrees" => (-360_000.0..=360_000.0).contains(&value),
+        "opacity" => (0.0..=1.0).contains(&value),
+        _ => false,
+    };
+    if !valid { return Err(format!("AI value for {property} is outside the supported range.")); }
+    Ok(())
 }
 
 fn ai_plan_layer_mut<'a>(project: &'a mut serde_json::Value, layer_id: &str) -> Result<&'a mut serde_json::Value, String> {
@@ -945,9 +958,11 @@ fn preview_ai_edit_plan(project_json: String, plan_json: String) -> Result<AiEdi
     for operation in plan.operations {
         match operation {
             AiEditOperation::AddText { id, text, font_family, font_size, fill, start_seconds, end_seconds, x, y } => {
-                if id.trim().is_empty() || id.len() > 64 || text.len() > 2000
+                if id.trim().is_empty() || id.len() > 64
+                    || !id.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+                    || text.len() > 2000 || font_family.as_ref().is_some_and(|name| name.len() > 100 || name.chars().any(char::is_control))
                     || !font_size.is_finite() || !(1.0..=512.0).contains(&font_size)
-                    || !x.is_finite() || !y.is_finite() {
+                    || !x.is_finite() || !y.is_finite() || x.abs() > 1_000_000.0 || y.abs() > 1_000_000.0 {
                     return Err("AI text-layer operation contains invalid ID, text, font size, or position.".into());
                 }
                 let layer_list = project.get_mut("composition").and_then(|value| value.get_mut("layers"))
@@ -964,9 +979,12 @@ fn preview_ai_edit_plan(project_json: String, plan_json: String) -> Result<AiEdi
                 changes.push(format!("Add text layer “{}”", text.chars().take(48).collect::<String>()));
             }
             AiEditOperation::AddShape { id, shape, width, height, fill, start_seconds, end_seconds, x, y } => {
-                if id.trim().is_empty() || id.len() > 64 || !["rectangle","ellipse"].contains(&shape.as_str())
+                if id.trim().is_empty() || id.len() > 64
+                    || !id.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+                    || !["rectangle","ellipse"].contains(&shape.as_str())
                     || !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0
-                    || width > 8192.0 || height > 8192.0 || !x.is_finite() || !y.is_finite() {
+                    || width > 8192.0 || height > 8192.0 || !x.is_finite() || !y.is_finite()
+                    || x.abs() > 1_000_000.0 || y.abs() > 1_000_000.0 {
                     return Err("AI shape-layer operation contains an invalid ID, shape, size, or position.".into());
                 }
                 let layer_list = project.get_mut("composition").and_then(|value| value.get_mut("layers"))
@@ -993,9 +1011,10 @@ fn preview_ai_edit_plan(project_json: String, plan_json: String) -> Result<AiEdi
             }
             AiEditOperation::SetTransform { layer_id, property, value } => {
                 const PROPERTIES: &[&str] = &["x","y","scale_x","scale_y","rotation_degrees","opacity"];
-                if !PROPERTIES.contains(&property.as_str()) || !value.is_finite() {
-                    return Err("AI transform operation contains an unsupported property or non-finite value.".into());
+                if !PROPERTIES.contains(&property.as_str()) {
+                    return Err("AI transform operation contains an unsupported property.".into());
                 }
+                validate_ai_transform_value(&property, value)?;
                 let layer = ai_plan_layer_mut(&mut project, &layer_id)?;
                 if layer.get("kind").and_then(|value| value.as_str()) == Some("audio") {
                     return Err("Audio layers do not support visual transforms.".into());
@@ -1007,9 +1026,10 @@ fn preview_ai_edit_plan(project_json: String, plan_json: String) -> Result<AiEdi
             }
             AiEditOperation::AddKeyframe { layer_id, property, time_seconds, value, easing } => {
                 const PROPERTIES: &[&str] = &["x","y","scale_x","scale_y","rotation_degrees","opacity"];
-                if !PROPERTIES.contains(&property.as_str()) || !time_seconds.is_finite() || !value.is_finite() {
-                    return Err("AI keyframe operation contains an unsupported property or invalid numeric value.".into());
+                if !PROPERTIES.contains(&property.as_str()) || !time_seconds.is_finite() {
+                    return Err("AI keyframe operation contains an unsupported property or invalid time.".into());
                 }
+                validate_ai_transform_value(&property, value)?;
                 let easing = easing.unwrap_or_else(|| "ease_in_out".into());
                 if !["linear","ease_in","ease_out","ease_in_out"].contains(&easing.as_str()) {
                     return Err("AI keyframe easing must be linear, ease_in, ease_out, or ease_in_out.".into());
