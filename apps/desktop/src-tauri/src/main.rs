@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use motion_core::{Layer, Project};
+use motion_core::{Layer, Project, ProjectCommand};
 use motion_renderer::{export_mp4_with_assets_controlled, image_dimensions, prefetch_video_frames, render_frame_with_media_cached, render_png_with_media, RenderOptions, VideoQuality, VideoFrameCache};
 use base64::Engine as _;
 use std::fs;
@@ -434,6 +434,18 @@ fn parse_valid_project(project_json: &str) -> Result<Project, String> {
     project.validate()
         .map_err(|error| format!("Project validation failed: {error}"))?;
     Ok(project)
+}
+
+/// Apply one typed, provider-independent edit to a project.
+/// Manual controls and AI adapters use the same validated command contract.
+#[tauri::command]
+fn apply_project_command(project_json: String, command_json: String) -> Result<String, String> {
+    let mut project = parse_valid_project(&project_json)?;
+    let command: ProjectCommand = serde_json::from_str(&command_json)
+        .map_err(|error| format!("Project command is invalid: {error}"))?;
+    command.apply(&mut project)?;
+    serde_json::to_string_pretty(&project)
+        .map_err(|error| format!("Could not serialize edited project: {error}"))
 }
 
 #[tauri::command]
@@ -1495,6 +1507,7 @@ fn main() {
             delete_project_media,
             audio_waveform,
             validate_project,
+            apply_project_command,
             save_project,
             load_project,
             render_preview,
