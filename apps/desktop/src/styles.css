@@ -101,3 +101,5 @@
 
 .composition-grid{margin:12px 0 22px}
 .composition-layer-heading{margin-top:5px}
+
+.inspector-content{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
