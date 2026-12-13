@@ -24,8 +24,9 @@ def engine_status() -> dict[str, str]:
         "version": "0.1.0",
         "status": "early_prototype",
         "core": "Rust 2D scene data model and keyframe evaluation are implemented",
+        "renderer": "basic CPU PNG frame renderer and local FFmpeg MP4 CLI are implemented",
         "mcp_integration": "status reporting only; engine editing bridge is pending",
-        "rendering": "not implemented",
+        "rendering": "local CLI only; MCP render tool is not connected yet",
     }
 
 
@@ -41,10 +42,12 @@ def engine_capabilities() -> dict[str, list[str]]:
             "linear and eased interpolation",
             "project validation",
             "JSON serialization data model",
+            "CPU PNG frame rendering",
+            "FFmpeg-backed MP4 export via local CLI",
         ],
         "not_yet_available": [
-            "visual preview renderer",
-            "MP4 or MOV rendering",
+            "MCP-connected preview and render tools",
+            "MOV rendering",
             "3D scenes and cameras",
             "VFX and compositing",
             "MCP scene editing tools",
