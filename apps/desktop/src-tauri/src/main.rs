@@ -4,7 +4,7 @@ use motion_core::{Layer, Project};
 use motion_renderer::{export_mp4_with_assets_controlled, image_dimensions, prefetch_video_frames, render_frame_with_media_cached, render_png_with_media, RenderOptions, VideoQuality, VideoFrameCache};
 use base64::Engine as _;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::collections::HashMap;
@@ -600,18 +600,29 @@ fn list_render_jobs(manager: State<'_, Arc<Mutex<RenderJobManager>>>) -> Result<
 #[tauri::command]
 fn cancel_render_job(job_id: String, manager: State<'_, Arc<Mutex<RenderJobManager>>>) -> Result<bool, String> {
     let mut state = manager.lock().map_err(|_| "Render queue is unavailable.".to_string())?;
-    let Some(job) = state.jobs.iter_mut().find(|job| job.snapshot.id == job_id) else { return Ok(false); };
-    if job.snapshot.status == "queued" {
-        job.snapshot.status = "cancelled".into(); job.snapshot.stage = "cancelled".into();
-        job.snapshot.message = "Removed from render queue.".into();
-        state.cancellations.remove(&job_id);
-        persist_render_job(&job.snapshot);
-        persist_render_queue(&state);
-        Ok(true)
-    } else if job.snapshot.status == "running" {
-        if let Some(cancel) = state.cancellations.get(&job_id) { cancel.store(true, Ordering::Relaxed); }
-        Ok(true)
-    } else { Ok(false) }
+    let Some(index) = state.jobs.iter().position(|job| job.snapshot.id == job_id) else { return Ok(false); };
+    match state.jobs[index].snapshot.status.as_str() {
+        "queued" => {
+            let snapshot = {
+                let job = &mut state.jobs[index];
+                job.snapshot.status = "cancelled".into();
+                job.snapshot.stage = "cancelled".into();
+                job.snapshot.message = "Removed from render queue.".into();
+                job.snapshot.clone()
+            };
+            state.cancellations.remove(&job_id);
+            persist_render_job(&snapshot);
+            persist_render_queue(&state);
+            Ok(true)
+        }
+        "running" => {
+            if let Some(cancel) = state.cancellations.get(&job_id) {
+                cancel.store(true, Ordering::Relaxed);
+            }
+            Ok(true)
+        }
+        _ => Ok(false),
+    }
 }
 
 #[tauri::command]
