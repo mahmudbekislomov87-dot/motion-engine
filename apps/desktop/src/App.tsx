@@ -39,6 +39,15 @@ function App() {
   const selectedIndex = layers.findIndex((layer) => layer.id === selectedLayer);
   const selectedProjectLayer = document.composition.layers[selectedIndex] ?? null;
   const selectedTransform = selectedProjectLayer?.transform ?? {};
+  const selectedKeyframes = useMemo(() => {
+    if (!selectedProjectLayer) return [] as Array<{ property: TransformKey; time: number; value: number; easing: string }>;
+    const animation = (selectedProjectLayer.animation ?? {}) as Record<string, { keyframes?: Array<{ time_seconds: number; value: number; easing?: string }> }>;
+    return (["x", "y", "scale_x", "scale_y", "rotation_degrees", "opacity"] as TransformKey[])
+      .flatMap((property) => (animation[property]?.keyframes ?? []).map((frame) => ({
+        property, time: frame.time_seconds, value: frame.value, easing: frame.easing ?? "linear",
+      })))
+      .sort((left, right) => left.time - right.time || left.property.localeCompare(right.property));
+  }, [selectedProjectLayer]);
 
   const commitProject = (next: string) => {
     setUndoStack((stack) => [...stack.slice(-49), projectJson]);
@@ -230,6 +239,33 @@ function App() {
     setProjectMessage("Transform keyframes added");
   };
 
+  const updateKeyframeEasing = (property: TransformKey, time: number, easing: string) => {
+    if (selectedIndex < 0 || !["linear", "ease_in", "ease_out", "ease_in_out"].includes(easing)) return;
+    const next = JSON.parse(projectJson) as typeof initialProject;
+    const layer = next.composition.layers[selectedIndex];
+    const animation = (layer.animation ?? {}) as Record<string, { keyframes?: Array<{ time_seconds: number; value: number; easing?: string }> }>;
+    const frames = animation[property]?.keyframes ?? [];
+    const frame = frames.find((item) => Math.abs(item.time_seconds - time) < 1e-6);
+    if (!frame) return;
+    frame.easing = easing;
+    animation[property] = { keyframes: frames };
+    layer.animation = animation;
+    commitProject(JSON.stringify(next));
+    setProjectMessage("Keyframe easing updated");
+  };
+
+  const deleteKeyframe = (property: TransformKey, time: number) => {
+    if (selectedIndex < 0) return;
+    const next = JSON.parse(projectJson) as typeof initialProject;
+    const layer = next.composition.layers[selectedIndex];
+    const animation = (layer.animation ?? {}) as Record<string, { keyframes?: Array<{ time_seconds: number; value: number; easing?: string }> }>;
+    const frames = animation[property]?.keyframes ?? [];
+    animation[property] = { keyframes: frames.filter((item) => Math.abs(item.time_seconds - time) >= 1e-6) };
+    layer.animation = animation;
+    commitProject(JSON.stringify(next));
+    setProjectMessage("Keyframe deleted");
+  };
+
   const deleteSelectedLayer = () => {
     if (selectedIndex < 0) return;
     const next = JSON.parse(projectJson) as typeof initialProject;
@@ -355,6 +391,16 @@ function App() {
               <input aria-label="Layer text" value={selectedProjectLayer.kind === "text" ? String(selectedProjectLayer.text ?? "") : (layers.find((layer) => layer.id === selectedLayer)?.name ?? "Shape layer")} onChange={(event) => updateSelectedText(event.target.value)} disabled={selectedProjectLayer.kind !== "text"} />
               <div className="layer-edit-actions"><button type="button" onClick={addTransformKeyframes}>＋ Add keyframes at {previewTime.toFixed(2)}s</button><button type="button" onClick={deleteSelectedLayer}>Delete layer</button></div><div className="property-grid">{selectedProjectLayer.kind === "text" ? <label>Font size<input type="number" min="1" max="1000" value={Number(selectedProjectLayer.font_size ?? 72)} onChange={(event) => updateSelectedDimension("font_size", Number(event.target.value))} /></label> : <><label>Width<input type="number" min="1" value={Number(selectedProjectLayer.width ?? 320)} onChange={(event) => updateSelectedDimension("width", Number(event.target.value))} /></label><label>Height<input type="number" min="1" value={Number(selectedProjectLayer.height ?? 180)} onChange={(event) => updateSelectedDimension("height", Number(event.target.value))} /></label></>}<label>Fill color<input aria-label="Layer fill color" type="color" value={`#${["r", "g", "b"].map((key) => Math.round(Math.min(1, Math.max(0, Number(selectedProjectLayer.fill?.[key] ?? 1))) * 255).toString(16).padStart(2, "0")).join("")}`} onChange={(event) => updateSelectedColor(event.target.value)} /></label></div>
             </>}
+            <div className="section-heading">KEYFRAMES <span className="muted">· {selectedKeyframes.length}</span></div>
+            {selectedKeyframes.length ? <div className="keyframe-editor">
+              {selectedKeyframes.map((frame) => <div className="keyframe-edit-row" key={`${frame.property}-${frame.time}`}>
+                <button type="button" className="keyframe-time" onClick={() => setPreviewTime(frame.time)} title="Move playhead to this keyframe">{frame.property.replace("_", " ")} · {frame.time.toFixed(2)}s</button>
+                <select aria-label={`Easing for ${frame.property} at ${frame.time.toFixed(2)} seconds`} value={frame.easing} onChange={(event) => updateKeyframeEasing(frame.property, frame.time, event.target.value)}>
+                  <option value="linear">Linear</option><option value="ease_in">Ease in</option><option value="ease_out">Ease out</option><option value="ease_in_out">Ease in/out</option>
+                </select>
+                <button type="button" className="keyframe-delete" onClick={() => deleteKeyframe(frame.property, frame.time)} aria-label={`Delete ${frame.property} keyframe at ${frame.time.toFixed(2)} seconds`}>×</button>
+              </div>)}
+            </div> : <p className="muted small">Select a layer and add transform keyframes to edit their timing and easing.</p>}
             <div className="section-heading">TRANSFORM</div>
             <div className="property-grid">
               {([["Position X", "x", 0.1], ["Position Y", "y", 0.1], ["Scale X", "scale_x", 0.01], ["Scale Y", "scale_y", 0.01], ["Rotation", "rotation_degrees", 1], ["Opacity", "opacity", 0.01]] as Array<[string, TransformKey, number]>).map(([label, field, step]) => (
