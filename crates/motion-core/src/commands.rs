@@ -356,4 +356,43 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(project, original);
     }
+
+    #[test]
+    fn applies_mask_and_shadow_commands_atomically() {
+        let mut project = project();
+        ProjectCommand::SetMask {
+            layer_id: "title".into(),
+            mask: Some(AlphaMask {
+                shape: crate::MaskShape::Ellipse,
+                x: 0.0, y: 0.0, width: 300.0, height: 180.0,
+                inverted: false, feather: 12.0,
+            }),
+        }.apply(&mut project).unwrap();
+        ProjectCommand::SetDropShadow {
+            layer_id: "title".into(),
+            shadow: Some(DropShadow {
+                color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.7 },
+                offset_x: 8.0, offset_y: 10.0, blur_radius: 14.0,
+            }),
+        }.apply(&mut project).unwrap();
+        let Layer::Text(layer) = &project.composition.layers[0] else { panic!("expected text layer") };
+        assert_eq!(layer.mask.unwrap().feather, 12.0);
+        assert_eq!(layer.drop_shadow.unwrap().blur_radius, 14.0);
+    }
+
+    #[test]
+    fn rejects_self_referencing_track_matte_without_mutation() {
+        let mut project = project();
+        let original = project.clone();
+        let result = ProjectCommand::SetTrackMatte {
+            layer_id: "title".into(),
+            matte: Some(TrackMatte {
+                source_layer_id: "title".into(),
+                mode: crate::TrackMatteMode::Alpha,
+            }),
+        }.apply(&mut project);
+        assert!(result.is_err());
+        assert_eq!(project, original);
+    }
+
 }
