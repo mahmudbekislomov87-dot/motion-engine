@@ -172,6 +172,9 @@ def _validate_project(project: Any) -> None:
                     raise ValueError(f"{prefix}.mask.{dimension} must be greater than zero.")
             if not isinstance(mask.get("inverted", False), bool):
                 raise ValueError(f"{prefix}.mask.inverted must be a boolean.")
+            feather = _finite_number(mask.get("feather", 0.0), f"{prefix}.mask.feather")
+            if not 0 <= feather <= 256:
+                raise ValueError(f"{prefix}.mask.feather must be between 0 and 256 pixels.")
 
         fill = layer.get("fill")
         if not isinstance(fill, dict):
@@ -362,7 +365,7 @@ def engine_capabilities() -> dict[str, list[str]]:
             "add rectangle and ellipse layers",
             "set and clear cubic Bezier motion paths",
             "set normal, multiply, screen, add, and overlay layer blending",
-            "set and clear rectangle or ellipse alpha masks on layers",
+            "set and clear rectangle or ellipse alpha masks with adjustable feathering on layers",
             "set per-layer Gaussian blur radius",
             "set and clear per-layer additive outer glow",
             "set and clear colored offset drop shadows on text and shape layers",
@@ -385,7 +388,7 @@ def engine_capabilities() -> dict[str, list[str]]:
             "interactive timeline preview",
             "reorder layers",
             "3D scenes and cameras",
-            "feathered masks, color correction, particles, nested track matte dependencies, and advanced compositing",
+            "color correction, particles, nested track matte dependencies, and advanced compositing",
             "audio tracks and audio mixing",
             "GPU rendering",
         ],
@@ -748,11 +751,13 @@ def set_alpha_mask(
     width: float,
     height: float,
     inverted: bool = False,
+    feather: float = 0.0,
 ) -> dict[str, Any]:
     """Set a rectangle or ellipse alpha mask in layer-local coordinates.
 
     Pixels inside the mask are visible; set inverted=true to keep pixels
-    outside the mask. The mask follows the layer's transform and animation.
+    outside the mask. Feather softens the edge from 0 to 256 local pixels.
+    The mask follows the layer's transform and animation.
     """
     if mask_shape not in {"rectangle", "ellipse"}:
         raise ValueError("mask_shape must be rectangle or ellipse.")
@@ -765,9 +770,12 @@ def set_alpha_mask(
         "width": _finite_number(width, "width"),
         "height": _finite_number(height, "height"),
         "inverted": inverted,
+        "feather": _finite_number(feather, "feather"),
     }
     if mask["width"] <= 0 or mask["height"] <= 0:
         raise ValueError("mask width and height must be greater than zero.")
+    if not 0 <= mask["feather"] <= 256:
+        raise ValueError("feather must be between 0 and 256 pixels.")
     path, project = _read_project(project_path)
     layer = next(
         (item for item in project["composition"]["layers"] if item["id"] == layer_id),
