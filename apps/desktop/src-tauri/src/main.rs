@@ -448,6 +448,23 @@ fn apply_project_command(project_json: String, command_json: String) -> Result<S
         .map_err(|error| format!("Could not serialize edited project: {error}"))
 }
 
+/// Apply a bounded sequence of shared commands as one undoable project edit.
+/// If any command fails, the active project remains untouched.
+#[tauri::command]
+fn apply_project_commands(project_json: String, commands_json: String) -> Result<String, String> {
+    let mut project = parse_valid_project(&project_json)?;
+    let commands: Vec<ProjectCommand> = serde_json::from_str(&commands_json)
+        .map_err(|error| format!("Project command batch is invalid: {error}"))?;
+    if commands.is_empty() || commands.len() > 100 {
+        return Err("A command batch must contain between 1 and 100 commands.".into());
+    }
+    for command in &commands {
+        command.apply(&mut project)?;
+    }
+    serde_json::to_string_pretty(&project)
+        .map_err(|error| format!("Could not serialize edited project: {error}"))
+}
+
 #[tauri::command]
 fn validate_project(project_json: String) -> Result<String, String> {
     let project = parse_valid_project(&project_json)?;
@@ -1508,6 +1525,7 @@ fn main() {
             audio_waveform,
             validate_project,
             apply_project_command,
+            apply_project_commands,
             save_project,
             load_project,
             render_preview,
