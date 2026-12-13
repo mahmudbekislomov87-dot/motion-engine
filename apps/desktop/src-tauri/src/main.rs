@@ -208,7 +208,7 @@ fn engine_status() -> serde_json::Value {
             "track mattes",
             "validated project file open and save",
             "portable project media import, listing and removal",
-            "still image layers with transform animation and PNG preview",
+            "still image layers with transform animation, PNG preview and bounded decoded-image caching",
             "video clip layers with FFmpeg frame decoding, bounded preview frame caching and MP4 compositing",
             "audio clips with trim, source offset, playback speed, volume, fades and FFmpeg mixing",
             "audio waveform analysis with FFmpeg",
@@ -220,7 +220,7 @@ fn engine_status() -> serde_json::Value {
             "GPU acceleration is not implemented",
             "real-time audio playback and waveform caching are not implemented",
             "audio streams embedded in video clips are not automatically extracted",
-            "video preview caching is limited to eight decoded frames or 128 MiB; FFmpeg is still launched on cache misses",
+            "shared media preview cache is limited to eight decoded images/video frames or 128 MiB; FFmpeg is still launched on video cache misses",
             "continuous real-time video playback is not guaranteed"
         ]
     })
