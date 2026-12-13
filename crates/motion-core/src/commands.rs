@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BlendMode, Color, Easing, Keyframe, Layer, Project,
+    AlphaMask, BlendMode, Color, DropShadow, Easing, Keyframe, Layer, LinearGradient, Project, TrackMatte, TrackMatteMode,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -20,6 +20,10 @@ pub enum ProjectCommand {
     SetTiming { layer_id: String, start_seconds: f64, end_seconds: f64 },
     SetEffect { layer_id: String, effect: VisualEffect, value: f64 },
     SetBlendMode { layer_id: String, mode: BlendMode },
+    SetMask { layer_id: String, mask: Option<AlphaMask> },
+    SetTrackMatte { layer_id: String, matte: Option<TrackMatte> },
+    SetGradient { layer_id: String, gradient: Option<LinearGradient> },
+    SetDropShadow { layer_id: String, shadow: Option<DropShadow> },
     AddKeyframe {
         layer_id: String,
         property: TransformProperty,
@@ -131,6 +135,42 @@ impl Project {
                     Layer::Image(layer) => layer.blend_mode = *mode,
                     Layer::Video(layer) => layer.blend_mode = *mode,
                     Layer::Audio(_) => return Err("Audio layers do not support blend modes.".into()),
+                }
+            }
+            ProjectCommand::SetMask { layer_id, mask } => {
+                let layer = self.layer_mut(layer_id)?;
+                match layer {
+                    Layer::Text(layer) => layer.mask = *mask,
+                    Layer::Shape(layer) => layer.mask = *mask,
+                    _ => return Err(format!("Layer {layer_id} does not support geometric masks.")),
+                }
+            }
+            ProjectCommand::SetTrackMatte { layer_id, matte } => {
+                let layer = self.layer_mut(layer_id)?;
+                match layer {
+                    Layer::Text(layer) => layer.track_matte = matte.clone(),
+                    Layer::Shape(layer) => layer.track_matte = matte.clone(),
+                    _ => return Err(format!("Layer {layer_id} does not support track mattes.")),
+                }
+                if let Some(value) = matte {
+                    if value.source_layer_id == *layer_id || value.source_layer_id.trim().is_empty() {
+                        return Err("Track matte must reference a different, non-empty source layer ID.".into());
+                    }
+                }
+            }
+            ProjectCommand::SetGradient { layer_id, gradient } => {
+                let layer = self.layer_mut(layer_id)?;
+                match layer {
+                    Layer::Shape(layer) => layer.gradient = *gradient,
+                    _ => return Err(format!("Layer {layer_id} does not support gradients.")),
+                }
+            }
+            ProjectCommand::SetDropShadow { layer_id, shadow } => {
+                let layer = self.layer_mut(layer_id)?;
+                match layer {
+                    Layer::Text(layer) => layer.drop_shadow = *shadow,
+                    Layer::Shape(layer) => layer.drop_shadow = *shadow,
+                    _ => return Err(format!("Layer {layer_id} does not support drop shadows.")),
                 }
             }
             ProjectCommand::AddKeyframe { layer_id, property, keyframe } => {
