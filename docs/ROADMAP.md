@@ -73,15 +73,16 @@ Status marks indicate code currently present in the repository; they do not impl
 - [x] Explicit paid-request approval gate; routing blocks unknown model pricing until verified
 - [x] Gemini, Anthropic Messages, and OpenAI-compatible request payload builders
 - [x] Normalize generated text and provider-reported token usage metadata
-- [ ] Bounded asynchronous HTTP transport, timeouts, cancellation, response-size limits, and live connection tests
-- [ ] Live usage accounting and monthly budget-period reset
-- [ ] Project-aware context: selected objects, timeline ranges, assets, settings, and render state
+- [x] Asynchronous provider HTTP transport with 15-second connect / 60-second request timeouts, redirects disabled, and a 4 MiB response cap
+- [x] Reserve estimated spend before request; reconcile provider-reported token usage and release reservations on failure
+- [ ] Explicit cancellation controls for in-flight AI requests and mock-server connection tests
+- [x] Initial AI Director prompt includes composition settings, layer summaries, and selected-layer context
+- [ ] Broader project-aware context: timeline ranges, asset metadata, effect stacks, and render state
 - [ ] Natural-language brief to structured creative plan
 - [ ] Typed engine command layer shared by AI and manual operations
 - [ ] Preview/review/apply/refine/reject workflow for multi-step AI edits
 - [ ] Undoable AI operations and clear change summaries
 - [ ] AI-assisted layout, animation, effects, tracking, compositing, and troubleshooting
-- [ ] Mock-provider HTTP tests; CI must not require live paid API calls
 
 ## Milestone 5 — 3D scene and motion graphics
 
