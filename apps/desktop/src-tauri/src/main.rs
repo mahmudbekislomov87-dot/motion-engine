@@ -1,12 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use motion_core::{Layer, Project};
-use motion_renderer::{export_mp4_with_assets_controlled, image_dimensions, prefetch_video_frames, render_frame_with_media_cached, render_png_with_media, RenderOptions, VideoFrameCache};
+use motion_renderer::{export_mp4_with_assets_controlled, image_dimensions, prefetch_video_frames, render_frame_with_media_cached, render_png_with_media, RenderOptions, VideoQuality, VideoFrameCache};
 use base64::Engine as _;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::State;
 
@@ -15,9 +16,23 @@ struct RenderJobSnapshot {
     id: String, status: String, stage: String, progress: f64,
     current: u64, total: u64, output_path: String, message: String,
 }
-struct RenderJobManager { snapshot: Option<RenderJobSnapshot>, cancel: Option<Arc<AtomicBool>> }
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+struct RenderJobRequest {
+    project_json: String, font_path: String, output_path: String, ffmpeg_path: String,
+    project_path: String, overwrite: bool, quality: String,
+}
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+struct RenderJobEntry { snapshot: RenderJobSnapshot, request: RenderJobRequest }
+struct RenderJobManager {
+    jobs: Vec<RenderJobEntry>,
+    cancellations: HashMap<String, Arc<AtomicBool>>,
+    worker_running: bool,
+    queue_file: Option<PathBuf>,
+}
 impl Default for RenderJobManager {
-    fn default() -> Self { Self { snapshot: None, cancel: None } }
+    fn default() -> Self {
+        Self { jobs: Vec::new(), cancellations: HashMap::new(), worker_running: false, queue_file: None }
+    }
 }
 fn persist_render_job(snapshot: &RenderJobSnapshot) {
     let path = PathBuf::from(format!("{}.motionjob.json", snapshot.output_path));
@@ -25,6 +40,117 @@ fn persist_render_job(snapshot: &RenderJobSnapshot) {
     if let Ok(bytes) = serde_json::to_vec_pretty(snapshot) {
         if fs::write(&temp, bytes).is_ok() { let _ = fs::rename(temp, path); }
     }
+}
+fn persist_render_queue(state: &RenderJobManager) {
+    if let Some(path) = &state.queue_file {
+        let temp = PathBuf::from(format!("{}.tmp", path.display()));
+        if let Ok(bytes) = serde_json::to_vec_pretty(&state.jobs) {
+            if fs::write(&temp, bytes).is_ok() { let _ = fs::rename(temp, path); }
+        }
+    }
+}
+fn quality_from_name(name: &str) -> Result<VideoQuality, String> {
+    match name {
+        "draft" => Ok(VideoQuality::Draft),
+        "standard" => Ok(VideoQuality::Standard),
+        "high" => Ok(VideoQuality::High),
+        "maximum" => Ok(VideoQuality::Maximum),
+        _ => Err("Unknown export quality preset.".into()),
+    }
+}
+fn start_render_queue_worker(shared: Arc<Mutex<RenderJobManager>>) {
+    std::thread::spawn(move || loop {
+        let (entry, cancel) = {
+            let mut state = match shared.lock() { Ok(value) => value, Err(_) => return };
+            let Some(index) = state.jobs.iter().position(|job| job.snapshot.status == "queued") else {
+                state.worker_running = false;
+                persist_render_queue(&state);
+                return;
+            };
+            let id = state.jobs[index].snapshot.id.clone();
+            state.jobs[index].snapshot.status = "running".into();
+            state.jobs[index].snapshot.stage = "rendering".into();
+            state.jobs[index].snapshot.message = "Render started".into();
+            let cancel = state.cancellations.entry(id.clone())
+                .or_insert_with(|| Arc::new(AtomicBool::new(false))).clone();
+            let entry = state.jobs[index].clone();
+            persist_render_job(&state.jobs[index].snapshot);
+            persist_render_queue(&state);
+            (entry, cancel)
+        };
+        let request = &entry.request;
+        let job_id = entry.snapshot.id.clone();
+        let total = entry.snapshot.total;
+        let quality = match quality_from_name(&request.quality) {
+            Ok(value) => value,
+            Err(error) => {
+                if let Ok(mut state) = shared.lock() {
+                    if let Some(job) = state.jobs.iter_mut().find(|job| job.snapshot.id == job_id) {
+                        job.snapshot.status = "failed".into(); job.snapshot.stage = "failed".into();
+                        job.snapshot.message = error;
+                        persist_render_job(&job.snapshot);
+                    }
+                    persist_render_queue(&state);
+                }
+                continue;
+            }
+        };
+        let project = parse_valid_project(&request.project_json);
+        let result = match project {
+            Ok(project) => {
+                let font = PathBuf::from(&request.font_path);
+                let output = PathBuf::from(&request.output_path);
+                let ffmpeg = PathBuf::from(&request.ffmpeg_path);
+                let asset_root = PathBuf::from(&request.project_path).parent().map(PathBuf::from);
+                let update_shared = shared.clone();
+                let progress_id = job_id.clone();
+                let progress = move |stage: &str, current: u64, total: u64| {
+                    if let Ok(mut state) = update_shared.lock() {
+                        if let Some(job) = state.jobs.iter_mut().find(|job| job.snapshot.id == progress_id) {
+                            job.snapshot.status = "running".into();
+                            job.snapshot.stage = stage.to_string();
+                            job.snapshot.current = current;
+                            job.snapshot.total = total;
+                            job.snapshot.progress = if stage == "encoding" { 0.9 } else if total > 0 { current as f64 / total as f64 * 0.9 } else { 0.0 };
+                            job.snapshot.message = if stage == "encoding" { "Encoding MP4 with FFmpeg…".into() } else { format!("Rendering frame {current} of {total}") };
+                            if current % 30 == 0 || current == total || stage == "encoding" {
+                                persist_render_job(&job.snapshot);
+                                persist_render_queue(&state);
+                            }
+                        }
+                    }
+                };
+                export_mp4_with_assets_controlled(
+                    &project, &font, &output, &ffmpeg, asset_root.as_deref(),
+                    RenderOptions::default(), request.overwrite, quality, progress,
+                    &|| cancel.load(Ordering::Relaxed),
+                )
+            }
+            Err(error) => Err(motion_renderer::RenderError::InvalidProject(error)),
+        };
+        if let Ok(mut state) = shared.lock() {
+            if let Some(job) = state.jobs.iter_mut().find(|job| job.snapshot.id == job_id) {
+                match result {
+                    Ok(()) => {
+                        job.snapshot.status = "completed".into(); job.snapshot.stage = "completed".into();
+                        job.snapshot.progress = 1.0; job.snapshot.current = job.snapshot.total;
+                        job.snapshot.message = format!("Video exported: {}", job.snapshot.output_path);
+                    }
+                    Err(motion_renderer::RenderError::Cancelled) => {
+                        job.snapshot.status = "cancelled".into(); job.snapshot.stage = "cancelled".into();
+                        job.snapshot.message = "Render cancelled. Temporary files were cleaned up.".into();
+                    }
+                    Err(error) => {
+                        job.snapshot.status = "failed".into(); job.snapshot.stage = "failed".into();
+                        job.snapshot.message = error.to_string();
+                    }
+                }
+                persist_render_job(&job.snapshot);
+            }
+            state.cancellations.remove(&job_id);
+            persist_render_queue(&state);
+        }
+    });
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
@@ -388,14 +514,14 @@ fn render_preview(
 #[tauri::command]
 fn start_render_job(
     project_json: String, font_path: String, output_path: String, ffmpeg_path: String,
-    project_path: String, overwrite: bool,
+    project_path: String, overwrite: bool, quality: String,
     manager: State<'_, Arc<Mutex<RenderJobManager>>>,
 ) -> Result<String, String> {
     let project = parse_valid_project(&project_json)?;
-    let font = PathBuf::from(font_path);
-    let output = PathBuf::from(output_path);
-    let ffmpeg = PathBuf::from(ffmpeg_path);
-    let asset_root = PathBuf::from(&project_path).parent().map(PathBuf::from);
+    let font = PathBuf::from(&font_path);
+    let output = PathBuf::from(&output_path);
+    let ffmpeg = PathBuf::from(&ffmpeg_path);
+    quality_from_name(&quality)?;
     if !font.is_file() { return Err(format!("Font file does not exist: {}", font.display())); }
     if !ffmpeg.is_file() { return Err(format!("FFmpeg executable does not exist: {}", ffmpeg.display())); }
     if output.extension().and_then(|value| value.to_str()) != Some("mp4") { return Err("Video output path must use the .mp4 extension.".into()); }
@@ -403,53 +529,110 @@ fn start_render_job(
     if let Some(parent) = output.parent() {
         if !parent.as_os_str().is_empty() { fs::create_dir_all(parent).map_err(|error| format!("Could not create export directory: {error}"))?; }
     }
-    let job_id = format!("render-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis());
+    let id = format!("render-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_micros());
     let total = (project.composition.duration_seconds * project.composition.fps).ceil() as u64;
-    let cancel = Arc::new(AtomicBool::new(false));
-    let initial = RenderJobSnapshot { id: job_id.clone(), status: "queued".into(), stage: "queued".into(),
-        progress: 0.0, current: 0, total, output_path: output.to_string_lossy().into_owned(), message: "Render job queued".into() };
-    {
-        let mut state = manager.lock().map_err(|_| "Render queue is unavailable.".to_string())?;
-        if state.snapshot.as_ref().is_some_and(|job| job.status == "queued" || job.status == "running") {
-            return Err("A render job is already active. Finish or cancel it before starting another.".into());
-        }
-        state.snapshot = Some(initial.clone()); state.cancel = Some(cancel.clone());
-    }
-    persist_render_job(&initial);
+    let snapshot = RenderJobSnapshot {
+        id: id.clone(), status: "queued".into(), stage: "queued".into(), progress: 0.0,
+        current: 0, total, output_path: output.to_string_lossy().into_owned(), message: "Waiting in render queue".into(),
+    };
+    let request = RenderJobRequest { project_json, font_path, output_path: output_path.clone(), ffmpeg_path,
+        project_path: project_path.clone(), overwrite, quality };
     let shared = manager.inner().clone();
-    std::thread::spawn(move || {
-        let update = |stage: &str, current: u64, total: u64| {
-            if let Ok(mut state) = shared.lock() {
-                if let Some(job) = state.snapshot.as_mut() {
-                    if job.id == job_id {
-                        job.status = "running".into(); job.stage = stage.to_string();
-                        job.current = current; job.total = total;
-                        job.progress = if stage == "encoding" { 0.9 } else if total > 0 { current as f64 / total as f64 * 0.9 } else { 0.0 };
-                        job.message = if stage == "encoding" { "Encoding MP4 with FFmpeg…".into() } else { format!("Rendering frame {current} of {total}") };
-                        persist_render_job(job);
+    let should_start = {
+        let mut state = shared.lock().map_err(|_| "Render queue is unavailable.".to_string())?;
+        if state.queue_file.is_none() {
+            let queue_file = if project_path.is_empty() {
+                PathBuf::from(format!("{}.renderqueue.json", output.display()))
+            } else { PathBuf::from(format!("{project_path}.renderqueue.json")) };
+            state.queue_file = Some(queue_file);
+        }
+        state.jobs.push(RenderJobEntry { snapshot: snapshot.clone(), request });
+        state.cancellations.insert(id.clone(), Arc::new(AtomicBool::new(false)));
+        persist_render_job(&snapshot);
+        persist_render_queue(&state);
+        if state.worker_running { false } else { state.worker_running = true; true }
+    };
+    if should_start { start_render_queue_worker(shared); }
+    Ok(id)
+}
+
+#[tauri::command]
+fn list_render_jobs(manager: State<'_, Arc<Mutex<RenderJobManager>>>) -> Result<Vec<RenderJobSnapshot>, String> {
+    let state = manager.lock().map_err(|_| "Render queue is unavailable.".to_string())?;
+    Ok(state.jobs.iter().map(|job| job.snapshot.clone()).collect())
+}
+
+#[tauri::command]
+fn cancel_render_job(job_id: String, manager: State<'_, Arc<Mutex<RenderJobManager>>>) -> Result<bool, String> {
+    let mut state = manager.lock().map_err(|_| "Render queue is unavailable.".to_string())?;
+    let Some(job) = state.jobs.iter_mut().find(|job| job.snapshot.id == job_id) else { return Ok(false); };
+    if job.snapshot.status == "queued" {
+        job.snapshot.status = "cancelled".into(); job.snapshot.stage = "cancelled".into();
+        job.snapshot.message = "Removed from render queue.".into();
+        persist_render_job(&job.snapshot);
+        persist_render_queue(&state);
+        Ok(true)
+    } else if job.snapshot.status == "running" {
+        if let Some(cancel) = state.cancellations.get(&job_id) { cancel.store(true, Ordering::Relaxed); }
+        Ok(true)
+    } else { Ok(false) }
+}
+
+#[tauri::command]
+fn move_render_job(job_id: String, direction: i32, manager: State<'_, Arc<Mutex<RenderJobManager>>>) -> Result<bool, String> {
+    let mut state = manager.lock().map_err(|_| "Render queue is unavailable.".to_string())?;
+    let Some(index) = state.jobs.iter().position(|job| job.snapshot.id == job_id && job.snapshot.status == "queued") else { return Ok(false); };
+    let queued: Vec<usize> = state.jobs.iter().enumerate().filter(|(_, job)| job.snapshot.status == "queued").map(|(index, _)| index).collect();
+    let Some(position) = queued.iter().position(|&value| value == index) else { return Ok(false); };
+    let target = if direction < 0 { position.checked_sub(1) } else if position + 1 < queued.len() { Some(position + 1) } else { None };
+    if let Some(target) = target {
+        state.jobs.swap(index, queued[target]);
+        persist_render_queue(&state);
+        Ok(true)
+    } else { Ok(false) }
+}
+
+#[tauri::command]
+fn remove_render_job(job_id: String, manager: State<'_, Arc<Mutex<RenderJobManager>>>) -> Result<bool, String> {
+    let mut state = manager.lock().map_err(|_| "Render queue is unavailable.".to_string())?;
+    let Some(index) = state.jobs.iter().position(|job| job.snapshot.id == job_id) else { return Ok(false); };
+    if ["queued", "running"].contains(&state.jobs[index].snapshot.status.as_str()) { return Ok(false); }
+    state.jobs.remove(index);
+    persist_render_queue(&state);
+    Ok(true)
+}
+
+#[tauri::command]
+fn restore_render_queue(project_path: String, manager: State<'_, Arc<Mutex<RenderJobManager>>>) -> Result<Vec<RenderJobSnapshot>, String> {
+    let shared = manager.inner().clone();
+    let (jobs, should_start) = {
+        let mut state = shared.lock().map_err(|_| "Render queue is unavailable.".to_string())?;
+        if state.jobs.is_empty() {
+            let path = PathBuf::from(format!("{project_path}.renderqueue.json"));
+            state.queue_file = Some(path.clone());
+            if path.is_file() {
+                let bytes = fs::read(&path).map_err(|error| format!("Could not read render queue: {error}"))?;
+                state.jobs = serde_json::from_slice(&bytes).map_err(|error| format!("Render queue file is invalid: {error}"))?;
+                for job in &mut state.jobs {
+                    if job.snapshot.status == "running" {
+                        job.snapshot.status = "interrupted".into();
+                        job.snapshot.stage = "interrupted".into();
+                        job.snapshot.message = "The app closed during this render. Requeue it to restart from frame 1.".into();
+                        persist_render_job(&job.snapshot);
+                    }
+                    if job.snapshot.status == "queued" {
+                        state.cancellations.insert(job.snapshot.id.clone(), Arc::new(AtomicBool::new(false)));
                     }
                 }
-            }
-        };
-        update("rendering", 0, total);
-        let result = export_mp4_with_assets_controlled(
-            &project, &font, &output, &ffmpeg, asset_root.as_deref(),
-            RenderOptions::default(), overwrite, update, &|| cancel.load(Ordering::Relaxed),
-        );
-        if let Ok(mut state) = shared.lock() {
-            if let Some(job) = state.snapshot.as_mut() {
-                if job.id == job_id {
-                    match result {
-                        Ok(()) => { job.status="completed".into(); job.stage="completed".into(); job.progress=1.0; job.current=job.total; job.message=format!("Video exported: {}",job.output_path); }
-                        Err(motion_renderer::RenderError::Cancelled) => { job.status="cancelled".into(); job.stage="cancelled".into(); job.message="Render cancelled. Temporary frames were cleaned up.".into(); }
-                        Err(error) => { let _ = fs::remove_file(&output); job.status="failed".into(); job.stage="failed".into(); job.message=error.to_string(); }
-                    }
-                    persist_render_job(job);
-                }
+                persist_render_queue(&state);
             }
         }
-    });
-    Ok(job_id)
+        let should_start = !state.worker_running && state.jobs.iter().any(|job| job.snapshot.status == "queued");
+        if should_start { state.worker_running = true; }
+        (state.jobs.iter().map(|job| job.snapshot.clone()).collect::<Vec<_>>(), should_start)
+    };
+    if should_start { start_render_queue_worker(shared); }
+    Ok(jobs)
 }
 
 #[tauri::command]
@@ -462,21 +645,10 @@ fn inspect_render_recovery(output_path: String) -> Result<Option<RenderJobSnapsh
     if snapshot.status == "queued" || snapshot.status == "running" {
         snapshot.status = "interrupted".into();
         snapshot.stage = "interrupted".into();
-        snapshot.message = "The previous render was interrupted. Temporary frames cannot be resumed; a new export will start from frame 1.".into();
+        snapshot.message = "The previous render was interrupted. A new export will start from frame 1.".into();
         persist_render_job(&snapshot);
     }
     Ok(Some(snapshot))
-}
-
-#[tauri::command]
-fn render_job_status(manager: State<'_, Arc<Mutex<RenderJobManager>>>) -> Result<Option<RenderJobSnapshot>, String> {
-    Ok(manager.lock().map_err(|_| "Render queue is unavailable.".to_string())?.snapshot.clone())
-}
-
-#[tauri::command]
-fn cancel_render_job(manager: State<'_, Arc<Mutex<RenderJobManager>>>) -> Result<bool, String> {
-    let state = manager.lock().map_err(|_| "Render queue is unavailable.".to_string())?;
-    if let Some(cancel) = &state.cancel { cancel.store(true, Ordering::Relaxed); Ok(true) } else { Ok(false) }
 }
 
 #[tauri::command]
@@ -560,9 +732,12 @@ fn main() {
             render_preview_frame,
             prefetch_preview_video_frames,
             start_render_job,
-            render_job_status,
-            inspect_render_recovery,
-            cancel_render_job
+            list_render_jobs,
+            cancel_render_job,
+            move_render_job,
+            remove_render_job,
+            restore_render_queue,
+            inspect_render_recovery
         ])
         .run(tauri::generate_context!())
         .expect("error while running Motion Engine Studio");
