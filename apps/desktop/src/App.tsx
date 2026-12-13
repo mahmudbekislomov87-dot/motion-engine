@@ -209,7 +209,8 @@ function App() {
           start_seconds: layer.start_seconds, end_seconds: layer.end_seconds,
           transform: layer.transform ?? {}, animation: layer.animation ?? {},
           font_size: layer.font_size, width: layer.width, height: layer.height,
-          fill: layer.fill, shape: layer.shape,
+          fill: layer.fill, shape: layer.shape, blend_mode: layer.blend_mode ?? "normal",
+          mask: layer.mask ?? null, track_matte: layer.track_matte ?? null,
           effects: { blur_radius: layer.blur_radius ?? 0, glow_radius: layer.glow_radius ?? 0 },
         })),
         selected_layer_id: selectedProjectLayer?.id ?? null,
@@ -226,6 +227,11 @@ function App() {
         '- add_shape: {op:"add_shape",id,shape:"rectangle"|"ellipse",width,height,fill,start_seconds,end_seconds,x,y}.\n' +
         '- set_text: {op:"set_text",layer_id,text}.\n' +
         '- set_timing: {op:"set_timing",layer_id,start_seconds,end_seconds}; start >= 0, end > start, end <= composition duration.\n' +
+        '- set_mask: {op:"set_mask",layer_id,shape:"rectangle"|"ellipse",x,y,width,height,inverted,feather}; text/shape only; feather 0..256.\n' +
+        '- clear_mask: {op:"clear_mask",layer_id}.\n' +
+        '- set_track_matte: {op:"set_track_matte",layer_id,source_layer_id,mode:"alpha"|"alpha_inverted"|"luma"|"luma_inverted"}; source must be another existing layer.\n' +
+        '- clear_track_matte: {op:"clear_track_matte",layer_id}.\n' +
+        '- set_blend_mode: {op:"set_blend_mode",layer_id,mode:"normal"|"multiply"|"screen"|"add"|"overlay"}; visual layers only.\n' +
         '- set_fill: {op:"set_fill",layer_id,fill}; text/shape layer only.\n' +
         '- set_effect: {op:"set_effect",layer_id,effect,value}; effect is blur_radius or glow_radius, value 0..64.\n' +
         '- set_transform: {op:"set_transform",layer_id,property,value}; property: x,y,scale_x,scale_y,rotation_degrees,opacity.\n' +
