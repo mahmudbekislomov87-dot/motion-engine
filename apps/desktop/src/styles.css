@@ -216,3 +216,12 @@
 .ai-response{max-height:34vh;overflow:auto;margin-top:10px;padding:10px;border:1px solid #3c4152;border-radius:7px;background:#171a25}
 .ai-response p{margin:8px 0;color:#d7d9e4;font-size:10px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
 .ai-response small{color:#9298a8;font-size:8px;line-height:1.5}
+
+
+.ai-preview-tools{display:flex;align-items:center;gap:8px;margin:10px 0}
+.ai-preview-tools button{padding:7px 9px;border:1px solid #6e62c6;border-radius:5px;background:#39315f;color:#f1efff;font-size:9px;cursor:pointer}
+.ai-preview-tools button:disabled{opacity:.5;cursor:wait}
+.ai-preview-tools span{color:#858b9b;font-size:8px}
+.ai-preview-frame{display:grid;gap:5px;margin:8px 0 10px;padding:7px;border:1px solid #373c4b;border-radius:6px;background:#10121a}
+.ai-preview-frame img{display:block;width:100%;height:auto;max-height:220px;object-fit:contain;background:#090a0e}
+.ai-preview-frame small{color:#8f96a6;font-size:8px;line-height:1.4}
