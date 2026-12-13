@@ -656,6 +656,39 @@ mod tests {
     }
 
     #[test]
+    fn normalizes_anthropic_and_openai_compatible_responses() {
+        let anthropic = parse_provider_response(ProviderKind::Anthropic, &serde_json::json!({
+            "content": [{"type": "text", "text": "Claude result"}],
+            "usage": {"input_tokens": 21, "output_tokens": 9}
+        })).unwrap();
+        assert_eq!(anthropic.text, "Claude result");
+        assert_eq!(anthropic.input_tokens, Some(21));
+        assert_eq!(anthropic.output_tokens, Some(9));
+
+        let openai = parse_provider_response(ProviderKind::OpenAiCompatible, &serde_json::json!({
+            "choices": [{"message": {"role": "assistant", "content": "Compatible result"}}],
+            "usage": {"prompt_tokens": 31, "completion_tokens": 11}
+        })).unwrap();
+        assert_eq!(openai.text, "Compatible result");
+        assert_eq!(openai.input_tokens, Some(31));
+        assert_eq!(openai.output_tokens, Some(11));
+    }
+
+    #[test]
+    fn rejects_empty_and_provider_error_responses_without_exposing_raw_payloads() {
+        assert_eq!(
+            parse_provider_response(ProviderKind::Gemini, &serde_json::json!({"candidates": []})).unwrap_err(),
+            ProviderProtocolError::InvalidResponse
+        );
+        assert_eq!(
+            parse_provider_response(ProviderKind::Anthropic, &serde_json::json!({
+                "error": {"message": "request rejected"}
+            })).unwrap_err(),
+            ProviderProtocolError::ProviderRejected("request rejected".into())
+        );
+    }
+
+    #[test]
     fn secrets_are_not_part_of_provider_serialization() {
         let config = provider("gemini", 1, model("model", vec![AiCapability::Text], 0, 0));
         let json = serde_json::to_string(&config).unwrap();
