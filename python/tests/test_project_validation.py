@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from motion_mcp.server import _validate_project, _workspace_path
+from motion_mcp.server import _reorder_layer, _validate_project, _workspace_path
 
 
 def valid_project():
@@ -83,6 +83,32 @@ class ProjectValidationTests(unittest.TestCase):
         project["schema_version"] = "99.0"
         with self.assertRaisesRegex(ValueError, "schema_version"):
             _validate_project(project)
+
+
+class LayerOrderingTests(unittest.TestCase):
+    def test_reorders_layer_to_requested_stack_index(self):
+        project = valid_project()
+        project["composition"]["layers"].append(
+            {
+                **project["composition"]["layers"][0],
+                "id": "second",
+            }
+        )
+        _reorder_layer(project, "second", 0)
+        self.assertEqual(
+            [layer["id"] for layer in project["composition"]["layers"]],
+            ["second", "circle"],
+        )
+
+    def test_rejects_unknown_layer(self):
+        project = valid_project()
+        with self.assertRaisesRegex(ValueError, "Layer not found"):
+            _reorder_layer(project, "missing", 0)
+
+    def test_rejects_out_of_range_index(self):
+        project = valid_project()
+        with self.assertRaisesRegex(ValueError, "target_index"):
+            _reorder_layer(project, "circle", 1)
 
 
 class WorkspacePathTests(unittest.TestCase):
