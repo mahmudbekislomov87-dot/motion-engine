@@ -7,7 +7,7 @@ type EngineStatus = { name: string; renderer: string; available: boolean; projec
 type Layer = { id: number; name: string; kind: "Text" | "Shape" | "Image"; color: string };
 type TransformKey = "x" | "y" | "scale_x" | "scale_y" | "rotation_degrees" | "opacity";
 type ProjectLayer = Record<string, any> & { kind: "text" | "shape" | "image"; transform: Record<string, number> };
-type MediaAsset = { id: string; name: string; relative_path: string; kind: "image" | "video" | "audio" | "font"; size_bytes: number };
+type MediaAsset = { id: string; name: string; relative_path: string; kind: "image" | "video" | "audio" | "font"; size_bytes: number; pixel_width?: number; pixel_height?: number };
 
 const initialProject = {
   schema_version: "0.2",
@@ -224,12 +224,15 @@ function App() {
     }
     const id = Math.max(0, ...layers.map((layer) => layer.id)) + 1;
     const next = JSON.parse(projectJson) as typeof initialProject;
+    const sourceWidth = asset.pixel_width ?? next.composition.width;
+    const sourceHeight = asset.pixel_height ?? next.composition.height;
+    const fitScale = Math.min((next.composition.width * 0.8) / sourceWidth, (next.composition.height * 0.8) / sourceHeight);
     const imageLayer: ProjectLayer = {
       kind: "image",
       id: `image-${Date.now()}-${id}`,
       source: asset.relative_path,
-      width: Math.max(1, next.composition.width * 0.5),
-      height: Math.max(1, next.composition.height * 0.5),
+      width: Math.max(1, sourceWidth * fitScale),
+      height: Math.max(1, sourceHeight * fitScale),
       start_seconds: 0,
       end_seconds: next.composition.duration_seconds,
       transform: {
@@ -443,7 +446,7 @@ function App() {
           {activePanel === "media" && <section className="panel-content">
             <div className="section-heading"><span>PROJECT MEDIA · {mediaAssets.length}</span><button type="button" className="small-plus" aria-label="Import media" onClick={importMedia}>+</button></div>
             {!mediaAssets.length ? <div className="empty-media"><div className="upload-icon">↑</div><b>Import your media</b><span>Images, video, audio and fonts are copied into a project asset folder.</span><button type="button" className="outline-button" onClick={importMedia}>Import files</button></div> :
-              <div className="media-list">{mediaAssets.map((asset) => <div className="media-item" key={asset.id}><span className={`media-kind ${asset.kind}`}>{asset.kind === "image" ? "IMG" : asset.kind === "video" ? "VID" : asset.kind === "audio" ? "AUD" : "FNT"}</span><span className="media-meta"><b title={asset.name}>{asset.name}</b><small>{asset.kind.toUpperCase()} · {formatBytes(asset.size_bytes)}</small></span>{asset.kind === "image" && <button type="button" className="media-add" title={`Add ${asset.name} to timeline`} onClick={() => addImageLayer(asset)}>＋</button>}<button type="button" className="media-remove" title={`Remove ${asset.name}`} aria-label={`Remove ${asset.name}`} onClick={() => removeMedia(asset)}>×</button></div>)}</div>}
+              <div className="media-list">{mediaAssets.map((asset) => <div className="media-item" key={asset.id}><span className={`media-kind ${asset.kind}`}>{asset.kind === "image" ? "IMG" : asset.kind === "video" ? "VID" : asset.kind === "audio" ? "AUD" : "FNT"}</span><span className="media-meta"><b title={asset.name}>{asset.name}</b><small>{asset.kind.toUpperCase()} · {asset.pixel_width && asset.pixel_height ? `${asset.pixel_width}×${asset.pixel_height} · ` : ""}{formatBytes(asset.size_bytes)}</small></span>{asset.kind === "image" && <button type="button" className="media-add" title={`Add ${asset.name} to timeline`} onClick={() => addImageLayer(asset)}>＋</button>}<button type="button" className="media-remove" title={`Remove ${asset.name}`} aria-label={`Remove ${asset.name}`} onClick={() => removeMedia(asset)}>×</button></div>)}</div>}
             <button type="button" className="outline-button media-import-more" onClick={importMedia}>＋ Import more media</button>
           </section>}
           {activePanel === "effects" && <section className="panel-content"><div className="section-heading">EFFECT LIBRARY</div><p className="muted small">The native effect system is being connected.</p></section>}
