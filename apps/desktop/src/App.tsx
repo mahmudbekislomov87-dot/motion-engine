@@ -1,0 +1,92 @@
+import { useState } from "react";
+
+type Panel = "media" | "effects" | "text";
+type Layer = { id: number; name: string; kind: string; color: string };
+
+const initialLayers: Layer[] = [
+  { id: 1, name: "Title — Intro", kind: "Text", color: "#8b7cff" },
+  { id: 2, name: "Background", kind: "Shape", color: "#4b9d8d" },
+];
+
+function App() {
+  const [activePanel, setActivePanel] = useState<Panel>("media");
+  const [layers, setLayers] = useState(initialLayers);
+  const [selectedLayer, setSelectedLayer] = useState(1);
+  const [assistantOpen, setAssistantOpen] = useState(true);
+  const [prompt, setPrompt] = useState("");
+
+  const addLayer = (kind: "Text" | "Shape") => {
+    const id = Math.max(0, ...layers.map((layer) => layer.id)) + 1;
+    const layer = {
+      id,
+      name: kind === "Text" ? "New text layer" : "New shape layer",
+      kind,
+      color: kind === "Text" ? "#8b7cff" : "#4b9d8d",
+    };
+    setLayers((current) => [layer, ...current]);
+    setSelectedLayer(id);
+  };
+
+  return (
+    <main className="studio">
+      <header className="topbar">
+        <div className="brand"><span className="brand-mark">M</span><span>motion engine <b>STUDIO</b></span></div>
+        <div className="project-name"><span className="status-dot" /> Untitled Project <span className="muted">• Draft</span></div>
+        <div className="top-actions">
+          <button className="quiet-button" type="button">Save project</button>
+          <button className="export-button" type="button">Export video</button>
+          <button className="icon-button" type="button" aria-label="Settings">⚙</button>
+        </div>
+      </header>
+
+      <div className="workspace">
+        <aside className="left-panel">
+          <div className="panel-tabs">
+            {(["media", "effects", "text"] as Panel[]).map((panel) => (
+              <button key={panel} className={activePanel === panel ? "tab active" : "tab"} onClick={() => setActivePanel(panel)} type="button">
+                {panel}
+              </button>
+            ))}
+          </div>
+          {activePanel === "media" && <section className="panel-content">
+            <div className="section-heading"><span>PROJECT MEDIA</span><button type="button" className="small-plus" aria-label="Add media">+</button></div>
+            <div className="empty-media"><div className="upload-icon">↑</div><b>Import your media</b><span>Video, audio, images and fonts</span><button type="button" className="outline-button">Browse files</button></div>
+          </section>}
+          {activePanel === "effects" && <section className="panel-content"><div className="section-heading">EFFECT LIBRARY</div><p className="muted small">Effects will appear here as the native effect system is connected.</p></section>}
+          {activePanel === "text" && <section className="panel-content"><div className="section-heading">TEXT TOOLS</div><button className="wide-button" onClick={() => addLayer("Text")} type="button">＋ Add text layer</button></section>}
+          <div className="left-footer"><span className="muted">LOCAL WORKSPACE</span><span className="local-indicator">● On device</span></div>
+        </aside>
+
+        <section className="center-workspace">
+          <div className="viewer-toolbar"><span>COMPOSITION VIEWER</span><div><span className="muted">Fit</span><span className="divider">|</span><span className="muted">100%</span><span className="divider">|</span><span className="muted">1920 × 1080</span></div></div>
+          <div className="viewer-area">
+            <div className="viewer-frame">
+              <div className="viewer-placeholder"><div className="play-symbol">▶</div><b>Composition preview</b><span>Connect the renderer to see your project here.</span></div>
+            </div>
+          </div>
+          <div className="transport">
+            <div className="transport-buttons"><button type="button" aria-label="Go to start">|◀</button><button type="button" className="play-button" aria-label="Play">▶</button><button type="button" aria-label="Go to end">▶|</button></div>
+            <span className="timecode">00:00:00:00</span><span className="muted">24 FPS</span>
+          </div>
+          <section className="timeline">
+            <div className="timeline-header"><div className="section-heading">TIMELINE <span className="muted">· {layers.length} layers</span></div><div className="timeline-actions"><button type="button" onClick={() => addLayer("Text")}>＋ Text</button><button type="button" onClick={() => addLayer("Shape")}>＋ Shape</button></div></div>
+            <div className="timeline-ruler"><span>00:00</span><span>00:02</span><span>00:04</span><span>00:06</span><span>00:08</span><span>00:10</span></div>
+            <div className="timeline-body">
+              <div className="layer-list">{layers.map((layer) => <button key={layer.id} type="button" onClick={() => setSelectedLayer(layer.id)} className={selectedLayer === layer.id ? "layer-row selected" : "layer-row"}><span className="layer-color" style={{ background: layer.color }} /><span>{layer.name}</span><small>{layer.kind}</small></button>)}</div>
+              <div className="track-area">{layers.map((layer, index) => <div className="track-row" key={layer.id}><div className="clip" style={{ left: index === 0 ? "4%" : "1%", width: index === 0 ? "42%" : "65%", background: layer.color + "33", borderColor: layer.color }} /></div>)}<div className="playhead" /></div>
+            </div>
+          </section>
+        </section>
+
+        <aside className="right-panel">
+          <div className="inspector-header"><span>INSPECTOR</span><button type="button" className="icon-button" onClick={() => setAssistantOpen((open) => !open)} title="Toggle AI assistant">✦</button></div>
+          <div className="inspector-content"><div className="section-heading">TRANSFORM</div><div className="property-grid"><label>Position X<input value="960" readOnly /></label><label>Position Y<input value="540" readOnly /></label><label>Scale X<input value="100%" readOnly /></label><label>Scale Y<input value="100%" readOnly /></label><label>Rotation<input value="0°" readOnly /></label><label>Opacity<input value="100%" readOnly /></label></div><p className="muted small">Property editing becomes active when the project model is connected.</p><div className="section-heading effects-heading">LAYER EFFECTS</div><div className="empty-effect">No effects applied</div></div>
+          {assistantOpen && <div className="assistant-panel"><div className="assistant-title"><span className="sparkle">✦</span><b>AI Assistant</b><span className="beta">PREVIEW</span></div><p>Describe the motion design or edit you want. Connect an API provider to enable AI actions.</p><div className="assistant-prompt"><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe your video or an edit..." /><button type="button" disabled={!prompt.trim()} title="AI provider connection is not implemented yet">↑</button></div><button type="button" className="provider-button">Configure AI providers <span>→</span></button></div>}
+        </aside>
+      </div>
+      <footer className="statusbar"><span>Motion Engine Core · Integration pending</span><span>Local-first · No cloud account required</span></footer>
+    </main>
+  );
+}
+
+export default App;
