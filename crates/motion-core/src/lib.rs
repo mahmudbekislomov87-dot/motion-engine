@@ -895,6 +895,7 @@ mod tests {
             blur_radius: 0.0,
                     glow_radius: 0.0,
                     drop_shadow: None,
+            track_matte: None,
         }));
         assert_eq!(project.validate(), Ok(()));
     }
@@ -923,6 +924,7 @@ mod tests {
             blur_radius: 0.0,
                     glow_radius: 0.0,
                     drop_shadow: None,
+            track_matte: None,
         }));
         assert_eq!(project.validate(), Err(ProjectError::InvalidGradientAngle));
     }
