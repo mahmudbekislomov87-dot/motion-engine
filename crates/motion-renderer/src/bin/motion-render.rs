@@ -47,6 +47,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let project: Project = serde_json::from_slice(&bytes)?;
     project.validate()?;
 
+    if let Some(parent) = output_path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)?;
+        }
+    }
+
     println!(
         "Rendering '{}' ({}x{} at {} fps, {:.2}s)...",
         project.name,
