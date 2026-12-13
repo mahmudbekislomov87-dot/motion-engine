@@ -468,4 +468,17 @@ mod tests {
         assert_eq!(layer.gradient, Some(gradient));
     }
 
+
+    #[test]
+    fn creates_new_layers_through_shared_commands() {
+        let mut project = project();
+        let Layer::Text(existing) = &project.composition.layers[0] else { panic!("expected text layer") };
+        let mut duplicate = existing.clone();
+        duplicate.id = "subtitle".into();
+        duplicate.text = "A second title".into();
+        ProjectCommand::AddTextLayer { layer: duplicate }.apply(&mut project).unwrap();
+        assert_eq!(project.composition.layers.len(), 2);
+        assert_eq!(layer_id_of(&project.composition.layers[1]), "subtitle");
+    }
+
 }
