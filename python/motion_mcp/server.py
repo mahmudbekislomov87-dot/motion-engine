@@ -22,8 +22,8 @@ mcp = FastMCP(
         "Create and edit project JSON with the project tools, validate it, "
         "then render it. Use unique layer IDs and workspace-relative paths. "
         "Implemented features include text and shape layers, 2D transforms, "
-        "keyframes, Bezier paths, gradients, and basic layer blend modes. "
-        "Do not claim 3D, masks, audio, or advanced VFX are implemented."
+        "keyframes, Bezier paths, gradients, blend modes, Gaussian blur, and per-layer glow. "
+        "Do not claim 3D, audio, track mattes, or a full professional VFX pipeline are implemented."
     ),
 )
 
@@ -135,6 +135,9 @@ def _validate_project(project: Any) -> None:
         blur_radius = _finite_number(layer.get("blur_radius", 0.0), f"{prefix}.blur_radius")
         if not 0.0 <= blur_radius <= 64.0:
             raise ValueError(f"{prefix}.blur_radius must be between 0 and 64 pixels.")
+        glow_radius = _finite_number(layer.get("glow_radius", 0.0), f"{prefix}.glow_radius")
+        if not 0.0 <= glow_radius <= 64.0:
+            raise ValueError(f"{prefix}.glow_radius must be between 0 and 64 pixels.")
 
         mask = layer.get("mask")
         if mask is not None:
@@ -327,6 +330,7 @@ def engine_capabilities() -> dict[str, list[str]]:
             "set normal, multiply, screen, add, and overlay layer blending",
             "set and clear rectangle or ellipse alpha masks on layers",
             "set per-layer Gaussian blur radius",
+            "set and clear per-layer additive outer glow",
             "apply and clear linear gradients on shape layers",
             "set and replace transform-channel keyframes",
             "update static layer transforms",
@@ -345,7 +349,7 @@ def engine_capabilities() -> dict[str, list[str]]:
             "interactive timeline preview",
             "reorder layers",
             "3D scenes and cameras",
-            "track mattes, feathered masks, glow, and advanced compositing",
+            "track mattes, feathered masks, color correction, particles, and advanced compositing",
             "audio tracks and audio mixing",
             "GPU rendering",
         ],
@@ -523,6 +527,47 @@ def set_blend_mode(
     layer["blend_mode"] = blend_mode
     _write_project(path, project)
     return {"status": "success", "layer_id": layer_id, "blend_mode": blend_mode}
+
+
+@mcp.tool()
+def set_glow(
+    project_path: str,
+    layer_id: str,
+    radius: float,
+) -> dict[str, Any]:
+    """Set an additive outer glow radius in pixels; use 0 to disable it.
+
+    Glow inherits the layer's fill/gradient colors and is generated from its
+    alpha silhouette. Radius must be between 0 and 64 pixels.
+    """
+    numeric_radius = _finite_number(radius, "radius")
+    if not 0.0 <= numeric_radius <= 64.0:
+        raise ValueError("radius must be between 0 and 64 pixels.")
+    path, project = _read_project(project_path)
+    layer = next(
+        (item for item in project["composition"]["layers"] if item["id"] == layer_id),
+        None,
+    )
+    if layer is None:
+        raise ValueError(f"Layer not found: {layer_id}")
+    layer["glow_radius"] = numeric_radius
+    _write_project(path, project)
+    return {"status": "success", "layer_id": layer_id, "glow_radius": numeric_radius}
+
+
+@mcp.tool()
+def clear_glow(project_path: str, layer_id: str) -> dict[str, str]:
+    """Remove the outer glow from a text or shape layer."""
+    path, project = _read_project(project_path)
+    layer = next(
+        (item for item in project["composition"]["layers"] if item["id"] == layer_id),
+        None,
+    )
+    if layer is None:
+        raise ValueError(f"Layer not found: {layer_id}")
+    layer.pop("glow_radius", None)
+    _write_project(path, project)
+    return {"status": "success", "layer_id": layer_id, "glow": "cleared"}
 
 
 @mcp.tool()
