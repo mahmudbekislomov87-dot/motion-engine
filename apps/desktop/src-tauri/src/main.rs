@@ -142,7 +142,9 @@ fn engine_status() -> serde_json::Value {
             "gradients and blend modes",
             "masks, blur, glow and drop shadows",
             "track mattes",
-            "validated project file open and save",\n            "portable project media import, listing and removal",
+            "validated project file open and save",
+            "portable project media import, listing and removal",
+            "still image layers with transform animation and PNG preview",
             "PNG composition frame preview",
             "FFmpeg-backed MP4 export"
         ],
