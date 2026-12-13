@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 
 type Panel = "media" | "effects" | "text";
+type EngineStatus = { name: string; renderer: string; available: boolean; projectSchema: string };
 type Layer = { id: number; name: string; kind: string; color: string };
 
 const initialLayers: Layer[] = [
@@ -14,6 +16,16 @@ function App() {
   const [selectedLayer, setSelectedLayer] = useState(1);
   const [assistantOpen, setAssistantOpen] = useState(true);
   const [prompt, setPrompt] = useState("");
+  const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null);
+  const [bridgeError, setBridgeError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    invoke<EngineStatus>("engine_status")
+      .then((status) => { if (active) setEngineStatus(status); })
+      .catch(() => { if (active) setBridgeError(true); });
+    return () => { active = false; };
+  }, []);
 
   const addLayer = (kind: "Text" | "Shape") => {
     const id = Math.max(0, ...layers.map((layer) => layer.id)) + 1;
@@ -84,7 +96,7 @@ function App() {
           {assistantOpen && <div className="assistant-panel"><div className="assistant-title"><span className="sparkle">✦</span><b>AI Assistant</b><span className="beta">PREVIEW</span></div><p>Describe the motion design or edit you want. Connect an API provider to enable AI actions.</p><div className="assistant-prompt"><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe your video or an edit..." /><button type="button" disabled={!prompt.trim()} title="AI provider connection is not implemented yet">↑</button></div><button type="button" className="provider-button">Configure AI providers <span>→</span></button></div>}
         </aside>
       </div>
-      <footer className="statusbar"><span>Motion Engine Core · Integration pending</span><span>Local-first · No cloud account required</span></footer>
+      <footer className="statusbar"><span>{engineStatus?.available ? `${engineStatus.name} connected · ${engineStatus.renderer} · Schema ${engineStatus.projectSchema}` : bridgeError ? "Desktop bridge unavailable · open the Tauri app to connect the engine" : "Connecting to Motion Engine Core…"}</span><span>Local-first · No cloud account required</span></footer>
     </main>
   );
 }
