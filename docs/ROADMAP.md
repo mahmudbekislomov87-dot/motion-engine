@@ -77,7 +77,7 @@ Status marks indicate code currently present in the repository; they do not impl
 - [x] Reserve estimated spend before request; reconcile provider-reported token usage and release reservations on failure
 - [ ] Explicit cancellation controls for in-flight AI requests and mock-server connection tests
 - [x] Initial AI Director prompt includes composition settings, layer summaries, and selected-layer context
-- [ ] Broader project-aware context: timeline ranges, asset metadata, effect stacks, and render state
+- [x] Broader project-aware context: timeline ranges, animation tracks, effect stacks, asset metadata, and render-queue state (without local output paths)
 - [x] Natural-language brief to versioned structured edit-plan response (bounded first operation set)
 - [ ] Typed engine command layer shared by AI and manual operations
 - [x] Validate AI edit plans (text/shape creation, text/fill edits, blur/glow, transforms, keyframes) against project schema and preview proposed changes before applying
