@@ -926,6 +926,7 @@ fn main() {
             restore_render_queue,
             inspect_render_recovery,
             list_ai_providers,
+            plan_ai_route,
             save_ai_provider,
             remove_ai_provider
         ])
