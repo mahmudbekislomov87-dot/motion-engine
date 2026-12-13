@@ -173,6 +173,31 @@ impl Project {
                     _ => return Err(format!("Layer {layer_id} does not support drop shadows.")),
                 }
             }
+            ProjectCommand::UpsertKeyframe { layer_id, property, keyframe } => {
+                let layer = self.layer_mut(layer_id)?;
+                let animation = match layer {
+                    Layer::Text(layer) => &mut layer.animation,
+                    Layer::Shape(layer) => &mut layer.animation,
+                    Layer::Image(layer) => &mut layer.animation,
+                    Layer::Video(layer) => &mut layer.animation,
+                    Layer::Audio(_) => return Err("Audio layers do not support visual keyframes.".into()),
+                };
+                let track = match property {
+                    TransformProperty::X => &mut animation.x,
+                    TransformProperty::Y => &mut animation.y,
+                    TransformProperty::ScaleX => &mut animation.scale_x,
+                    TransformProperty::ScaleY => &mut animation.scale_y,
+                    TransformProperty::RotationDegrees => &mut animation.rotation_degrees,
+                    TransformProperty::Opacity => &mut animation.opacity,
+                };
+                if let Some(existing) = track.keyframes.iter_mut()
+                    .find(|existing| (existing.time_seconds - keyframe.time_seconds).abs() < 1e-6) {
+                    *existing = keyframe.clone();
+                } else {
+                    track.keyframes.push(keyframe.clone());
+                }
+                track.keyframes.sort_by(|a, b| a.time_seconds.total_cmp(&b.time_seconds));
+            }
             ProjectCommand::AddKeyframe { layer_id, property, keyframe } => {
                 let layer = self.layer_mut(layer_id)?;
                 let animation = match layer {
