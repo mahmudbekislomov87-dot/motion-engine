@@ -52,8 +52,6 @@ pub struct TextLayer {
     pub blur_radius: f64,
     #[serde(default)]
     pub glow_radius: f64,
-    #[serde(default)]
-    pub glow_radius: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -78,6 +76,8 @@ pub struct ShapeLayer {
     pub mask: Option<AlphaMask>,
     #[serde(default)]
     pub blur_radius: f64,
+    #[serde(default)]
+    pub glow_radius: f64,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
