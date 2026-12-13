@@ -491,6 +491,8 @@ def preview_project(
         "--output", str(output), "--font", str(font),
         "--preview", "--time", str(time_value),
     ]
+    if overwrite:
+        command.append("--overwrite")
     try:
         result = subprocess.run(
             command, cwd=_workspace(), capture_output=True,
