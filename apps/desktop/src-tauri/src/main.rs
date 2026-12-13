@@ -1435,6 +1435,49 @@ mod ai_edit_plan_tests {
     }
 
     #[test]
+    fn previews_gradients_and_drop_shadows_through_shared_commands() {
+        let plan = serde_json::json!({
+            "version":1,
+            "summary":"Add gradient and shadow styling",
+            "operations":[
+                {"op":"add_shape","id":"gradient-bg","shape":"rectangle","width":900.0,"height":500.0,"fill":"#FFFFFF","start_seconds":0.0,"end_seconds":5.0,"x":450.0,"y":250.0},
+                {"op":"set_gradient","layer_id":"gradient-bg","start_color":"#FF5500","end_color":"#2211AA","angle_degrees":45.0},
+                {"op":"add_text","id":"shadow-title","text":"MOTION","font_size":80.0,"fill":"#FFFFFF","start_seconds":0.0,"end_seconds":5.0,"x":450.0,"y":250.0},
+                {"op":"set_drop_shadow","layer_id":"shadow-title","color":"#000000AA","offset_x":8.0,"offset_y":12.0,"blur_radius":24.0}
+            ]
+        });
+        let preview = preview_ai_edit_plan(empty_project(), plan.to_string()).unwrap();
+        let project: Project = serde_json::from_str(&preview.project_json).unwrap();
+        project.validate().unwrap();
+        assert_eq!(preview.changes.len(), 4);
+        let Layer::Shape(shape) = &project.composition.layers[0] else { panic!("expected shape layer") };
+        assert_eq!(shape.gradient.unwrap().angle_degrees, 45.0);
+        let Layer::Text(text) = &project.composition.layers[1] else { panic!("expected text layer") };
+        assert_eq!(text.drop_shadow.unwrap().blur_radius, 24.0);
+    }
+
+    #[test]
+    fn rejects_invalid_ai_gradient_and_drop_shadow_values() {
+        let invalid_gradient = serde_json::json!({
+            "version":1,"summary":"Invalid gradient",
+            "operations":[
+                {"op":"add_shape","id":"gradient-bg","shape":"rectangle","width":100.0,"height":100.0,"fill":"#FFFFFF","start_seconds":0.0,"end_seconds":5.0,"x":50.0,"y":50.0},
+                {"op":"set_gradient","layer_id":"gradient-bg","start_color":"#FFFFFF","end_color":"#000000","angle_degrees":1e100}
+            ]
+        });
+        assert!(preview_ai_edit_plan(empty_project(), invalid_gradient.to_string()).is_err());
+
+        let invalid_shadow = serde_json::json!({
+            "version":1,"summary":"Invalid shadow",
+            "operations":[
+                {"op":"add_text","id":"shadow-title","text":"X","font_size":40.0,"fill":"#FFFFFF","start_seconds":0.0,"end_seconds":5.0,"x":10.0,"y":10.0},
+                {"op":"set_drop_shadow","layer_id":"shadow-title","color":"#000000","offset_x":0.0,"offset_y":0.0,"blur_radius":300.0}
+            ]
+        });
+        assert!(preview_ai_edit_plan(empty_project(), invalid_shadow.to_string()).is_err());
+    }
+
+    #[test]
     fn previews_fill_and_effect_edits_on_supported_layers() {
         let plan = serde_json::json!({
             "version":1,
