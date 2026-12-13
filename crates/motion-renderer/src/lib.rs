@@ -424,6 +424,22 @@ mod tests {
     }
 
     #[test]
+    fn samples_linear_gradient_from_start_to_end() {
+        let gradient = LinearGradient {
+            start: Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 },
+            end: Color { r: 0.0, g: 0.0, b: 1.0, a: 1.0 },
+            angle_degrees: 0.0,
+        };
+        let left = sample_linear_gradient(&gradient, -50.0, 0.0, 50.0, 20.0);
+        let middle = sample_linear_gradient(&gradient, 0.0, 0.0, 50.0, 20.0);
+        let right = sample_linear_gradient(&gradient, 50.0, 0.0, 50.0, 20.0);
+        assert!((left.r - 1.0).abs() < 1e-9 && left.b == 0.0);
+        assert!((middle.r - 0.5).abs() < 1e-9);
+        assert!((middle.b - 0.5).abs() < 1e-9);
+        assert!(right.r == 0.0 && (right.b - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
     fn transformed_bounds_include_rotation() {
         let t = Transform {
             x: 50.0, y: 50.0, scale_x: 1.0, scale_y: 1.0,
