@@ -248,6 +248,9 @@ def engine_capabilities() -> dict[str, list[str]]:
             "add text layers",
             "add rectangle and ellipse layers",
             "set and replace transform-channel keyframes",
+            "update static layer transforms",
+            "remove layers by unique ID",
+            "render a single PNG preview frame",
             "validate schema, timing, colors, transforms, and unique layer IDs",
             "text and shape layers",
             "2D position, scale, rotation, and opacity",
@@ -257,8 +260,8 @@ def engine_capabilities() -> dict[str, list[str]]:
             "MCP tools for project creation and editing",
         ],
         "not_yet_available": [
-            "MCP single-frame PNG preview tool",
-            "remove and reorder layers",
+            "interactive timeline preview",
+            "reorder layers",
             "interactive timeline preview",
             "3D scenes and cameras",
             "VFX, masks, and advanced compositing",
@@ -423,6 +426,87 @@ def validate_project(project_path: str) -> dict[str, Any]:
         "project_path": str(path.relative_to(_workspace())),
         "layer_count": len(project["composition"]["layers"]),
         "schema_version": project["schema_version"],
+    }
+
+
+@mcp.tool()
+def set_transform(
+    project_path: str,
+    layer_id: str,
+    channel: str,
+    value: float,
+) -> dict[str, str]:
+    """Set a layer's base transform value (not its animated keyframes)."""
+    if channel not in CHANNELS:
+        raise ValueError(f"channel must be one of: {', '.join(sorted(CHANNELS))}")
+    numeric_value = _finite_number(value, "value")
+    if channel == "opacity" and not 0 <= numeric_value <= 1:
+        raise ValueError("opacity must be between 0 and 1.")
+    path, project = _read_project(project_path)
+    layer = next((item for item in project["composition"]["layers"] if item["id"] == layer_id), None)
+    if layer is None:
+        raise ValueError(f"Layer not found: {layer_id}")
+    layer["transform"][channel] = numeric_value
+    _write_project(path, project)
+    return {"status": "success", "layer_id": layer_id, "channel": channel}
+
+
+@mcp.tool()
+def remove_layer(project_path: str, layer_id: str) -> dict[str, str]:
+    """Remove a layer by its unique ID. This edit is permanent in the project file."""
+    path, project = _read_project(project_path)
+    layers = project["composition"]["layers"]
+    remaining = [layer for layer in layers if layer["id"] != layer_id]
+    if len(remaining) == len(layers):
+        raise ValueError(f"Layer not found: {layer_id}")
+    project["composition"]["layers"] = remaining
+    _write_project(path, project)
+    return {"status": "success", "removed_layer_id": layer_id}
+
+
+@mcp.tool()
+def preview_project(
+    project_path: str,
+    output_path: str,
+    font_path: str,
+    time_seconds: float = 0.0,
+    overwrite: bool = False,
+) -> dict[str, str]:
+    """Render one frame from a project to PNG for visual inspection."""
+    project_path_obj, data = _read_project(project_path)
+    font = _workspace_path(font_path, must_exist=True)
+    output = _workspace_path(output_path, must_exist=False)
+    if output.suffix.lower() != ".png":
+        raise ValueError("output_path must use the .png extension.")
+    if output in (project_path_obj, font):
+        raise ValueError("Output path must be different from project and font files.")
+    if output.exists() and not overwrite:
+        raise FileExistsError(f"Preview already exists: {output_path}")
+    time_value = _finite_number(time_seconds, "time_seconds")
+    duration = data["composition"]["duration_seconds"]
+    if time_value < 0 or time_value >= duration:
+        raise ValueError("time_seconds must be within the composition duration.")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    command = [
+        _renderer_executable(), "--project", str(project_path_obj),
+        "--output", str(output), "--font", str(font),
+        "--preview", "--time", str(time_value),
+    ]
+    try:
+        result = subprocess.run(
+            command, cwd=_workspace(), capture_output=True,
+            text=True, timeout=RENDER_TIMEOUT_SECONDS, check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise TimeoutError("PNG preview exceeded the render time limit.")
+    if result.returncode != 0:
+        details = result.stderr or result.stdout or "Preview renderer failed without details"
+        raise RuntimeError(details[-4000:])
+    return {
+        "status": "success",
+        "output_path": str(output.relative_to(_workspace())),
+        "time_seconds": str(time_value),
+        "message": result.stdout.strip() or "Preview rendered successfully.",
     }
 
 
