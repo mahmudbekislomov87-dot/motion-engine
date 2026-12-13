@@ -1,7 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use motion_core::Project;
-use motion_renderer::{render_png, RenderOptions};
+use motion_renderer::{render_frame, render_png, RenderOptions};
+use base64::Engine as _;
 use std::fs;
 use std::path::PathBuf;
 
@@ -123,7 +124,45 @@ fn render_preview(
     )
     .map_err(|error| format!("Preview render failed: {error}"))?;
 
-    Ok(output.to_string_lossy().into_owned())
+    let png_bytes = fs::read(&output)
+        .map_err(|error| format!("Could not read rendered preview: {error}"))?;
+    Ok(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png_bytes)))
+}
+
+#[tauri::command]
+fn render_preview_frame(
+    project_json: String,
+    font_path: String,
+    time_seconds: f64,
+) -> Result<String, String> {
+    let project = parse_valid_project(&project_json)?;
+    if !time_seconds.is_finite()
+        || time_seconds < 0.0
+        || time_seconds >= project.composition.duration_seconds
+    {
+        return Err("Preview time must be within the composition duration.".into());
+    }
+    let font = PathBuf::from(font_path);
+    if !font.is_file() {
+        return Err(format!("Font file does not exist: {}", font.display()));
+    }
+    let pixels = render_frame(&project, time_seconds, &font, RenderOptions::default())
+        .map_err(|error| format!("Preview render failed: {error}"))?;
+    let mut png_bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(
+            &mut png_bytes,
+            project.composition.width,
+            project.composition.height,
+        );
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header()
+            .map_err(|error| format!("PNG header encoding failed: {error}"))?;
+        writer.write_image_data(&pixels)
+            .map_err(|error| format!("PNG frame encoding failed: {error}"))?;
+    }
+    Ok(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png_bytes)))
 }
 
 fn main() {
@@ -134,7 +173,8 @@ fn main() {
             validate_project,
             save_project,
             load_project,
-            render_preview
+            render_preview,
+            render_preview_frame
         ])
         .run(tauri::generate_context!())
         .expect("error while running Motion Engine Studio");
