@@ -162,6 +162,12 @@
         },
         "start_seconds": 0.2,
         "end_seconds": 4,
+        "drop_shadow": {
+          "color": {"r": 0, "g": 0, "b": 0, "a": 0.7},
+          "offset_x": 6,
+          "offset_y": 8,
+          "blur_radius": 7
+        },
         "transform": {
           "x": 390,
           "y": 385,
