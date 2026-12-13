@@ -11,3 +11,4 @@ fontdue = "0.9"
 png = "0.17"
 tempfile = "3"
 serde_json.workspace = true
+thiserror.workspace = true
