@@ -260,6 +260,11 @@ function App() {
       if (!ffmpegPath || Array.isArray(ffmpegPath)) return;
       const outputPath = await save({ title: "Export MP4 video", defaultPath: `${document.name || "Motion-Engine"}.mp4`, filters: [{ name: "MP4 video", extensions: ["mp4"] }] });
       if (!outputPath) return;
+      const previousJob = await invoke<RenderJob | null>("inspect_render_recovery", { outputPath });
+      if (previousJob?.status === "interrupted") {
+        const restart = window.confirm("The previous export was interrupted. Motion Engine cannot resume its temporary frames, so a new export must start from frame 1. Start again?");
+        if (!restart) { setProjectMessage(previousJob.message); return; }
+      }
       const jobId = await invoke<string>("start_render_job", {
         projectJson, fontPath, outputPath, ffmpegPath, projectPath: projectPath ?? "", overwrite: true,
       });
