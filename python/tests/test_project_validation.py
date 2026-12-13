@@ -98,6 +98,51 @@ class ProjectValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "between 0 and 1"):
             _validate_project(project)
 
+    def test_accepts_valid_bezier_motion_path(self):
+        project = valid_project()
+        project["composition"]["layers"][0]["motion_path"] = {
+            "segments": [{
+                "start_seconds": 0.0,
+                "end_seconds": 2.0,
+                "start": {"x": 10.0, "y": 20.0},
+                "control1": {"x": 20.0, "y": 80.0},
+                "control2": {"x": 80.0, "y": 80.0},
+                "end": {"x": 90.0, "y": 20.0},
+                "easing": "ease_in_out",
+            }]
+        }
+        _validate_project(project)
+
+    def test_rejects_discontinuous_bezier_motion_path(self):
+        project = valid_project()
+        project["composition"]["layers"][0]["motion_path"] = {
+            "segments": [
+                {
+                    "start_seconds": 0.0, "end_seconds": 1.0,
+                    "start": {"x": 0.0, "y": 0.0},
+                    "control1": {"x": 1.0, "y": 1.0},
+                    "control2": {"x": 2.0, "y": 1.0},
+                    "end": {"x": 3.0, "y": 0.0},
+                },
+                {
+                    "start_seconds": 1.0, "end_seconds": 2.0,
+                    "start": {"x": 5.0, "y": 0.0},
+                    "control1": {"x": 6.0, "y": 1.0},
+                    "control2": {"x": 7.0, "y": 1.0},
+                    "end": {"x": 8.0, "y": 0.0},
+                },
+            ]
+        }
+        with self.assertRaisesRegex(ValueError, "position-contiguous"):
+            _validate_project(project)
+
+    def test_rejects_empty_bezier_motion_path(self):
+        project = valid_project()
+        project["composition"]["layers"][0]["motion_path"] = {"segments": []}
+        with self.assertRaisesRegex(ValueError, "non-empty array"):
+            _validate_project(project)
+
+
     def test_first_render_example_is_valid(self):
         repository_root = Path(__file__).resolve().parents[2]
         example_path = repository_root / "examples" / "first-render.json"
