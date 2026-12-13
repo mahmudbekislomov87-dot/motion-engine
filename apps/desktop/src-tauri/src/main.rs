@@ -964,13 +964,6 @@ fn validate_ai_transform_value(property: &str, value: f64) -> Result<(), String>
     Ok(())
 }
 
-fn ai_plan_layer_mut<'a>(project: &'a mut serde_json::Value, layer_id: &str) -> Result<&'a mut serde_json::Value, String> {
-    project.get_mut("composition").and_then(|value| value.get_mut("layers"))
-        .and_then(|value| value.as_array_mut())
-        .and_then(|layers| layers.iter_mut().find(|layer| layer.get("id").and_then(|id| id.as_str()) == Some(layer_id)))
-        .ok_or_else(|| format!("AI plan references unknown layer ID: {layer_id}"))
-}
-
 fn strip_ai_json_fence(raw: &str) -> &str {
     let trimmed = raw.trim();
     let Some(after_open) = trimmed.strip_prefix("```") else { return trimmed; };
