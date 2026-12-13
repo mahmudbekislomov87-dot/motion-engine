@@ -1,0 +1,395 @@
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderKind {
+    Gemini,
+    Anthropic,
+    OpenAiCompatible,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AiCapability {
+    Text,
+    Vision,
+    StructuredOutput,
+    ToolUse,
+    LongContext,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AiTask {
+    TextPlanning,
+    ProjectUnderstanding,
+    StructuredProjectEdit,
+    ToolOrchestration,
+    LongDocumentAnalysis,
+}
+
+impl AiTask {
+    pub fn required_capabilities(self) -> &'static [AiCapability] {
+        use AiCapability::*;
+        match self {
+            Self::TextPlanning => &[Text],
+            Self::ProjectUnderstanding => &[Text, Vision],
+            Self::StructuredProjectEdit => &[Text, StructuredOutput],
+            Self::ToolOrchestration => &[Text, ToolUse, StructuredOutput],
+            Self::LongDocumentAnalysis => &[Text, LongContext],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ModelConfig {
+    pub id: String,
+    pub enabled: bool,
+    pub capabilities: Vec<AiCapability>,
+    /// USD micros per one million input tokens. 1 USD = 1,000,000 micros.
+    pub input_price_micros_per_million: u64,
+    /// USD micros per one million output tokens.
+    pub output_price_micros_per_million: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ProviderConfig {
+    /// Stable local identifier; never use a secret or API key as an identifier.
+    pub id: String,
+    pub kind: ProviderKind,
+    pub display_name: String,
+    /// Required only for OpenAI-compatible endpoints. Must be HTTPS except localhost.
+    pub endpoint: Option<String>,
+    pub enabled: bool,
+    /// Lower numbers have higher priority.
+    pub priority: u8,
+    /// A provider can only be used as an automatic fallback when this is true.
+    pub allow_fallback: bool,
+    /// Explicit user consent for paid requests to this provider.
+    pub paid_requests_approved: bool,
+    /// Optional monthly ceiling in USD micros. None means no configured ceiling.
+    pub monthly_budget_micros: Option<u64>,
+    /// Usage reported by successful provider responses in the current budget period.
+    pub monthly_spend_micros: u64,
+    /// Indicates that a secret exists in the OS credential store; the secret itself is never serialized.
+    pub credential_configured: bool,
+    pub models: Vec<ModelConfig>,
+}
+
+impl ProviderConfig {
+    pub fn validate(&self) -> Result<(), AiConfigError> {
+        if self.id.trim().is_empty() || self.id.len() > 64 {
+            return Err(AiConfigError::InvalidProviderId);
+        }
+        if self.display_name.trim().is_empty() || self.display_name.len() > 100 {
+            return Err(AiConfigError::InvalidDisplayName);
+        }
+        if let Some(endpoint) = &self.endpoint {
+            if self.kind != ProviderKind::OpenAiCompatible {
+                return Err(AiConfigError::UnexpectedEndpoint);
+            }
+            validate_endpoint(endpoint)?;
+        } else if self.kind == ProviderKind::OpenAiCompatible {
+            return Err(AiConfigError::EndpointRequired);
+        }
+        if self.models.is_empty() {
+            return Err(AiConfigError::NoModels);
+        }
+        for model in &self.models {
+            if model.id.trim().is_empty() || model.id.len() > 160 {
+                return Err(AiConfigError::InvalidModelId);
+            }
+            if model.capabilities.is_empty() {
+                return Err(AiConfigError::NoModelCapabilities);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn validate_endpoint(endpoint: &str) -> Result<(), AiConfigError> {
+    if endpoint.len() > 2048 || endpoint.chars().any(char::is_control) {
+        return Err(AiConfigError::InvalidEndpoint);
+    }
+    let lower = endpoint.to_ascii_lowercase();
+    if !(lower.starts_with("https://")
+        || lower.starts_with("http://localhost")
+        || lower.starts_with("http://127.0.0.1")
+        || lower.starts_with("http://[::1]"))
+    {
+        return Err(AiConfigError::EndpointMustUseHttps);
+    }
+    if lower.contains('@') {
+        return Err(AiConfigError::EndpointContainsCredentials);
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AiProviderStore {
+    pub schema_version: u32,
+    pub providers: Vec<ProviderConfig>,
+}
+
+impl Default for AiProviderStore {
+    fn default() -> Self {
+        Self { schema_version: 1, providers: Vec::new() }
+    }
+}
+
+impl AiProviderStore {
+    pub fn validate(&self) -> Result<(), AiConfigError> {
+        if self.schema_version != 1 {
+            return Err(AiConfigError::UnsupportedStoreVersion);
+        }
+        let mut ids = std::collections::HashSet::new();
+        for provider in &self.providers {
+            provider.validate()?;
+            if !ids.insert(provider.id.to_ascii_lowercase()) {
+                return Err(AiConfigError::DuplicateProviderId);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn upsert(&mut self, provider: ProviderConfig) -> Result<(), AiConfigError> {
+        provider.validate()?;
+        if let Some(existing) = self.providers.iter_mut().find(|item| item.id == provider.id) {
+            *existing = provider;
+        } else {
+            self.providers.push(provider);
+        }
+        self.validate()
+    }
+
+    pub fn remove(&mut self, id: &str) -> bool {
+        let before = self.providers.len();
+        self.providers.retain(|provider| provider.id != id);
+        before != self.providers.len()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AiRouteRequest {
+    pub task: AiTask,
+    pub input_tokens: u64,
+    pub expected_output_tokens: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AiRouteCandidate {
+    pub provider_id: String,
+    pub provider_name: String,
+    pub model_id: String,
+    pub estimated_cost_micros: u64,
+    pub is_fallback: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AiRouteDecision {
+    pub selected: AiRouteCandidate,
+    pub fallbacks: Vec<AiRouteCandidate>,
+}
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum AiConfigError {
+    #[error("Provider ID must be 1–64 characters.")]
+    InvalidProviderId,
+    #[error("Provider display name must be 1–100 characters.")]
+    InvalidDisplayName,
+    #[error("OpenAI-compatible provider requires an endpoint.")]
+    EndpointRequired,
+    #[error("Only OpenAI-compatible providers may define a custom endpoint.")]
+    UnexpectedEndpoint,
+    #[error("Endpoint must use HTTPS. HTTP is allowed only for localhost.")]
+    EndpointMustUseHttps,
+    #[error("Endpoint URL is invalid or too long.")]
+    InvalidEndpoint,
+    #[error("Endpoint must not contain embedded credentials.")]
+    EndpointContainsCredentials,
+    #[error("Provider must contain at least one model.")]
+    NoModels,
+    #[error("Model ID must be 1–160 characters.")]
+    InvalidModelId,
+    #[error("Each model must declare at least one capability.")]
+    NoModelCapabilities,
+    #[error("Provider IDs must be unique.")]
+    DuplicateProviderId,
+    #[error("Unsupported provider-store schema version.")]
+    UnsupportedStoreVersion,
+}
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum AiRouteError {
+    #[error("No enabled provider has a model compatible with this task.")]
+    NoCompatibleModel,
+    #[error("The compatible providers are missing saved API credentials.")]
+    MissingCredentials,
+    #[error("Paid API use has not been explicitly approved for a compatible provider.")]
+    PaidApprovalRequired,
+    #[error("All compatible providers have reached their configured monthly budget.")]
+    BudgetExceeded,
+}
+
+fn estimate_cost(model: &ModelConfig, input_tokens: u64, output_tokens: u64) -> u64 {
+    fn part(tokens: u64, rate: u64) -> u64 {
+        let product = (tokens as u128).saturating_mul(rate as u128);
+        ((product + 999_999) / 1_000_000).min(u64::MAX as u128) as u64
+    }
+    part(input_tokens, model.input_price_micros_per_million)
+        .saturating_add(part(output_tokens, model.output_price_micros_per_million))
+}
+
+pub fn route_task(
+    store: &AiProviderStore,
+    request: &AiRouteRequest,
+) -> Result<AiRouteDecision, AiRouteError> {
+    let required = request.task.required_capabilities();
+    let mut compatible = Vec::new();
+    let mut any_compatible = false;
+    let mut missing_credentials = false;
+    let mut paid_approval_missing = false;
+    let mut budget_blocked = false;
+
+    for provider in store.providers.iter().filter(|item| item.enabled) {
+        for model in provider.models.iter().filter(|item| item.enabled) {
+            if !required.iter().all(|cap| model.capabilities.contains(cap)) {
+                continue;
+            }
+            any_compatible = true;
+            if !provider.credential_configured {
+                missing_credentials = true;
+                continue;
+            }
+            let cost = estimate_cost(model, request.input_tokens, request.expected_output_tokens);
+            if cost > 0 && !provider.paid_requests_approved {
+                paid_approval_missing = true;
+                continue;
+            }
+            if let Some(limit) = provider.monthly_budget_micros {
+                if provider.monthly_spend_micros.saturating_add(cost) > limit {
+                    budget_blocked = true;
+                    continue;
+                }
+            }
+            compatible.push((provider.priority, AiRouteCandidate {
+                provider_id: provider.id.clone(),
+                provider_name: provider.display_name.clone(),
+                model_id: model.id.clone(),
+                estimated_cost_micros: cost,
+                is_fallback: false,
+            }, provider.allow_fallback));
+        }
+    }
+
+    compatible.sort_by(|a, b| a.0.cmp(&b.0)
+        .then_with(|| a.1.estimated_cost_micros.cmp(&b.1.estimated_cost_micros))
+        .then_with(|| a.1.provider_id.cmp(&b.1.provider_id)));
+
+    let Some((_, mut selected, _)) = compatible.first().cloned() else {
+        if !any_compatible { return Err(AiRouteError::NoCompatibleModel); }
+        if missing_credentials && !paid_approval_missing && !budget_blocked {
+            return Err(AiRouteError::MissingCredentials);
+        }
+        if paid_approval_missing && !budget_blocked {
+            return Err(AiRouteError::PaidApprovalRequired);
+        }
+        if budget_blocked { return Err(AiRouteError::BudgetExceeded); }
+        if missing_credentials { return Err(AiRouteError::MissingCredentials); }
+        return Err(AiRouteError::NoCompatibleModel);
+    };
+
+    selected.is_fallback = false;
+    let mut fallbacks = Vec::new();
+    for (_, mut candidate, allow_fallback) in compatible.into_iter().skip(1) {
+        if allow_fallback {
+            candidate.is_fallback = true;
+            fallbacks.push(candidate);
+        }
+    }
+    Ok(AiRouteDecision { selected, fallbacks })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn model(id: &str, capabilities: Vec<AiCapability>, input: u64, output: u64) -> ModelConfig {
+        ModelConfig {
+            id: id.into(), enabled: true, capabilities,
+            input_price_micros_per_million: input,
+            output_price_micros_per_million: output,
+        }
+    }
+
+    fn provider(id: &str, priority: u8, model: ModelConfig) -> ProviderConfig {
+        ProviderConfig {
+            id: id.into(), kind: ProviderKind::Gemini, display_name: id.into(),
+            endpoint: None, enabled: true, priority, allow_fallback: true,
+            paid_requests_approved: true, monthly_budget_micros: Some(1_000_000),
+            monthly_spend_micros: 0, credential_configured: true, models: vec![model],
+        }
+    }
+
+    #[test]
+    fn routes_to_highest_priority_compatible_provider() {
+        let mut store = AiProviderStore::default();
+        store.providers.push(provider("second", 2, model("vision", vec![AiCapability::Text, AiCapability::Vision], 0, 0)));
+        store.providers.push(provider("first", 1, model("vision", vec![AiCapability::Text, AiCapability::Vision], 0, 0)));
+        let route = route_task(&store, &AiRouteRequest { task: AiTask::ProjectUnderstanding, input_tokens: 100, expected_output_tokens: 50 }).unwrap();
+        assert_eq!(route.selected.provider_id, "first");
+        assert_eq!(route.fallbacks.len(), 1);
+        assert_eq!(route.fallbacks[0].provider_id, "second");
+    }
+
+    #[test]
+    fn refuses_paid_request_without_explicit_approval() {
+        let mut item = provider("provider", 1, model("text", vec![AiCapability::Text], 1_000_000, 2_000_000));
+        item.paid_requests_approved = false;
+        let store = AiProviderStore { schema_version: 1, providers: vec![item] };
+        let error = route_task(&store, &AiRouteRequest { task: AiTask::TextPlanning, input_tokens: 10, expected_output_tokens: 10 }).unwrap_err();
+        assert_eq!(error, AiRouteError::PaidApprovalRequired);
+    }
+
+    #[test]
+    fn refuses_requests_without_saved_credentials() {
+        let mut item = provider("provider", 1, model("text", vec![AiCapability::Text], 0, 0));
+        item.credential_configured = false;
+        let store = AiProviderStore { schema_version: 1, providers: vec![item] };
+        assert_eq!(route_task(&store, &AiRouteRequest { task: AiTask::TextPlanning, input_tokens: 1, expected_output_tokens: 1 }).unwrap_err(), AiRouteError::MissingCredentials);
+    }
+
+    #[test]
+    fn blocks_route_that_would_exceed_monthly_budget() {
+        let mut item = provider("provider", 1, model("text", vec![AiCapability::Text], 1_000_000, 0));
+        item.monthly_budget_micros = Some(100);
+        item.monthly_spend_micros = 95;
+        let store = AiProviderStore { schema_version: 1, providers: vec![item] };
+        assert_eq!(route_task(&store, &AiRouteRequest { task: AiTask::TextPlanning, input_tokens: 10, expected_output_tokens: 0 }).unwrap_err(), AiRouteError::BudgetExceeded);
+    }
+
+    #[test]
+    fn endpoint_must_be_https_except_loopback() {
+        assert!(validate_endpoint("https://api.example.com/v1").is_ok());
+        assert!(validate_endpoint("http://localhost:8080/v1").is_ok());
+        assert_eq!(validate_endpoint("http://example.com").unwrap_err(), AiConfigError::EndpointMustUseHttps);
+        assert_eq!(validate_endpoint("https://user:pass@example.com").unwrap_err(), AiConfigError::EndpointContainsCredentials);
+    }
+
+    #[test]
+    fn provider_store_rejects_duplicate_ids_case_insensitively() {
+        let first = provider("Gemini", 1, model("m1", vec![AiCapability::Text], 0, 0));
+        let second = provider("gemini", 2, model("m2", vec![AiCapability::Text], 0, 0));
+        let store = AiProviderStore { schema_version: 1, providers: vec![first, second] };
+        assert_eq!(store.validate().unwrap_err(), AiConfigError::DuplicateProviderId);
+    }
+
+    #[test]
+    fn secrets_are_not_part_of_provider_serialization() {
+        let config = provider("gemini", 1, model("model", vec![AiCapability::Text], 0, 0));
+        let json = serde_json::to_string(&config).unwrap();
+        assert!(!json.to_ascii_lowercase().contains("api_key"));
+        assert!(!json.contains("secret"));
+    }
+}
