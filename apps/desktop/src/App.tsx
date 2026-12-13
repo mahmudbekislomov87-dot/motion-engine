@@ -541,7 +541,7 @@ function App() {
               <option value="maximum">Maximum</option>
             </select>
           </label>
-          <button className="export-button" type="button" onClick={exportVideo}>Add to Queue</button>
+          <button className="export-button" type="button" onClick={exportVideo} disabled={!projectPath} title={!projectPath ? "Save the project first to enable persistent render queue" : "Add an MP4 export to the render queue"}>Add to Queue</button>
           <button className="icon-button" type="button" aria-label="Settings">⚙</button>
         </div>
       </header>
