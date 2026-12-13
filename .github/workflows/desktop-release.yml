@@ -2,6 +2,14 @@ name: Desktop Package
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "python/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "packaging/windows/**"
+      - ".github/workflows/desktop-release.yml"
   release:
     types: [published]
 
@@ -50,7 +58,7 @@ jobs:
           files: MotionEngine-Windows-x64.zip
 
       - name: Upload package as workflow artifact
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'release'
         uses: actions/upload-artifact@v4
         with:
           name: MotionEngine-Windows-x64
