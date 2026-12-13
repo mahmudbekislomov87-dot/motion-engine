@@ -627,6 +627,16 @@ function App() {
       }
       const frameTime = nextFrame / fps;
       try {
+        const hasVideo = document.composition.layers.some((layer) => layer.kind === "video"
+          && frameTime >= Number(layer.start_seconds ?? 0)
+          && frameTime < Number(layer.end_seconds ?? duration));
+        if (hasVideo && playbackSettings.ffmpegPath && nextFrame % 3 === 0) {
+          setPlaybackStatus(`Preparing video frames · ${nextFrame + 1}/${totalFrames}`);
+          await invoke<number>("prefetch_preview_video_frames", {
+            projectJson, startFrame: nextFrame, frameCount: 3,
+            projectPath: projectPath ?? "", ffmpegPath: playbackSettings.ffmpegPath,
+          });
+        }
         const image = await renderFrameAt(frameTime, playbackSettings.fontPath, playbackSettings.ffmpegPath);
         if (cancelled || runId !== playbackRun.current) return;
         setPreviewImage(image);
