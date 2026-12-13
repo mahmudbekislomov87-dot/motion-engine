@@ -319,6 +319,15 @@ function App() {
     setProjectMessage("Composition settings updated");
   };
 
+  const updateSelectedVideoTiming = (field: "source_in_seconds" | "playback_rate", value: number) => {
+    if (!Number.isFinite(value) || selectedIndex < 0 || selectedProjectLayer?.kind !== "video") return;
+    const next = JSON.parse(projectJson) as typeof initialProject;
+    const layer = next.composition.layers[selectedIndex];
+    layer[field] = field === "source_in_seconds" ? Math.max(0, value) : Math.min(8, Math.max(0.05, value));
+    commitProject(JSON.stringify(next));
+    setProjectMessage(field === "source_in_seconds" ? "Video source offset updated" : "Video playback rate updated");
+  };
+
   const updateSelectedTiming = (field: "start_seconds" | "end_seconds", value: number) => {
     if (!Number.isFinite(value) || selectedIndex < 0) return;
     const next = JSON.parse(projectJson) as typeof initialProject;
@@ -594,6 +603,10 @@ function App() {
                 <label>Start (s)<input type="number" min="0" max={selectedProjectLayer.end_seconds - 0.01} step="0.01" value={Number(selectedProjectLayer.start_seconds ?? 0)} onChange={(event) => updateSelectedTiming("start_seconds", Number(event.target.value))} /></label>
                 <label>End (s)<input type="number" min={Number(selectedProjectLayer.start_seconds ?? 0) + 0.01} max={duration} step="0.01" value={Number(selectedProjectLayer.end_seconds ?? duration)} onChange={(event) => updateSelectedTiming("end_seconds", Number(event.target.value))} /></label>
               </div>
+              {selectedProjectLayer.kind === "video" && <div className="property-grid layer-timing-grid">
+                <label>Source in (s)<input type="number" min="0" step="0.01" value={Number(selectedProjectLayer.source_in_seconds ?? 0)} onChange={(event) => updateSelectedVideoTiming("source_in_seconds", Number(event.target.value))} /></label>
+                <label>Playback rate<input type="number" min="0.05" max="8" step="0.05" value={Number(selectedProjectLayer.playback_rate ?? 1)} onChange={(event) => updateSelectedVideoTiming("playback_rate", Number(event.target.value))} /></label>
+              </div>}
               <div className="property-grid">{selectedProjectLayer.kind === "text" ? <label>Font size<input type="number" min="1" max="1000" value={Number(selectedProjectLayer.font_size ?? 72)} onChange={(event) => updateSelectedDimension("font_size", Number(event.target.value))} /></label> : <><label>Width<input type="number" min="1" value={Number(selectedProjectLayer.width ?? 320)} onChange={(event) => updateSelectedDimension("width", Number(event.target.value))} /></label><label>Height<input type="number" min="1" value={Number(selectedProjectLayer.height ?? 180)} onChange={(event) => updateSelectedDimension("height", Number(event.target.value))} /></label></>}{selectedProjectLayer.kind !== "image" && selectedProjectLayer.kind !== "video" && <label>Fill color<input aria-label="Layer fill color" type="color" value={`#${["r", "g", "b"].map((key) => Math.round(Math.min(1, Math.max(0, Number(selectedProjectLayer.fill?.[key] ?? 1))) * 255).toString(16).padStart(2, "0")).join("")}`} onChange={(event) => updateSelectedColor(event.target.value)} /></label>}</div>
             </>}
             <div className="section-heading">KEYFRAMES <span className="muted">· {selectedKeyframes.length}</span></div>
