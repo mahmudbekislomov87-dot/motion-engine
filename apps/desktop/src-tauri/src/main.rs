@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Manager, State};
-use motion_ai::{AiProviderStore, ProviderConfig};
+use motion_ai::{route_task, AiProviderStore, AiRouteRequest, ProviderConfig};
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 struct RenderJobSnapshot {
@@ -847,6 +847,12 @@ fn ai_credential_entry(provider_id: &str) -> Result<keyring::Entry, String> {
     }
     keyring::Entry::new("com.motionengine.studio.ai", provider_id)
         .map_err(|error| format!("Could not access the operating-system credential store: {error}"))
+}
+
+#[tauri::command]
+fn plan_ai_route(app: AppHandle, request: AiRouteRequest) -> Result<motion_ai::AiRouteDecision, String> {
+    let store = read_ai_provider_store(&app)?;
+    route_task(&store, &request).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
