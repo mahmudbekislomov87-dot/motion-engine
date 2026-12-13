@@ -102,9 +102,11 @@ fn render_frame_with_font(
     let mut matte_cache: HashMap<String, Vec<u8>> = HashMap::new();
     for source_id in &matte_source_ids {
         if let Some(source_layer) = project.composition.layers.iter().find(|layer| layer_id(layer) == *source_id) {
-            let source_pixels = render_layer_pixels(
-                source_layer, time_seconds, font, width, height, byte_count,
-            );
+            let source_pixels = if layer_is_active(source_layer, time_seconds) {
+                render_layer_pixels(source_layer, time_seconds, font, width, height, byte_count)
+            } else {
+                vec![0_u8; byte_count]
+            };
             matte_cache.insert((*source_id).to_string(), source_pixels);
         }
     }
