@@ -339,15 +339,20 @@ fn draw_shape(
                     (local_x / half_w).powi(2) + (local_y / half_h).powi(2) <= 1.0
                 }
             };
-            if inside && mask.map(|value| value.contains(local_x, local_y)).unwrap_or(true) {
-                let pixel_color = gradient
-                    .map(|value| sample_linear_gradient(value, local_x, local_y, half_w, half_h))
-                    .unwrap_or(color);
-                blend_pixel(
-                    pixels, width, x, y, pixel_color,
-                    transform.opacity,
-                    blend_mode,
-                );
+            if inside {
+                let mask_coverage = mask
+                    .map(|value| value.coverage(local_x, local_y))
+                    .unwrap_or(1.0);
+                if mask_coverage > 0.0 {
+                    let pixel_color = gradient
+                        .map(|value| sample_linear_gradient(value, local_x, local_y, half_w, half_h))
+                        .unwrap_or(color);
+                    blend_pixel(
+                        pixels, width, x, y, pixel_color,
+                        transform.opacity * mask_coverage,
+                        blend_mode,
+                    );
+                }
             }
         }
     }
@@ -392,7 +397,10 @@ fn draw_text(
                 }
                 let mask_x = origin_x + glyph_x as f64;
                 let mask_y = origin_y + glyph_y as f64;
-                if mask.map(|value| !value.contains(mask_x, mask_y)).unwrap_or(false) {
+                let mask_coverage = mask
+                    .map(|value| value.coverage(mask_x, mask_y))
+                    .unwrap_or(1.0);
+                if mask_coverage <= 0.0 {
                     continue;
                 }
                 let local_x = mask_x * transform.scale_x;
@@ -404,7 +412,7 @@ fn draw_text(
                 if px >= 0 && py >= 0 && (px as usize) < width && (py as usize) < height {
                     blend_pixel(
                         pixels, width, px as usize, py as usize,
-                        color, transform.opacity * coverage, blend_mode,
+                        color, transform.opacity * coverage * mask_coverage, blend_mode,
                     );
                 }
             }
@@ -703,6 +711,7 @@ mod tests {
             width: 2.0,
             height: 8.0,
             inverted: false,
+            feather: 0.0,
         };
         draw_shape(
             &mut pixels,
@@ -721,6 +730,26 @@ mod tests {
         let clipped = (5 * 10 + 8) * 4;
         assert_eq!(&pixels[kept..kept + 4], &[0, 255, 0, 255]);
         assert_eq!(&pixels[clipped..clipped + 4], &[0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn feathered_alpha_mask_softens_shape_edge() {
+        let mut pixels = vec![0_u8; 20 * 10 * 4];
+        let mask = AlphaMask {
+            shape: motion_core::MaskShape::Rectangle,
+            x: 0.0, y: 0.0, width: 10.0, height: 10.0,
+            inverted: false, feather: 4.0,
+        };
+        draw_shape(
+            &mut pixels, 20, 10, 20.0, 10.0, &ShapeKind::Rectangle,
+            Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 }, None, Some(&mask),
+            BlendMode::Normal,
+            Transform { x: 10.0, y: 5.0, ..Transform::default() },
+        );
+        let center = (5 * 20 + 10) * 4;
+        let edge = (5 * 20 + 14) * 4;
+        assert_eq!(pixels[center + 3], 255);
+        assert!(pixels[edge + 3] > 0 && pixels[edge + 3] < 255);
     }
 
     #[test]
