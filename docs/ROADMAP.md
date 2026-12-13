@@ -37,7 +37,7 @@
 - [ ] Verify the complete workflow inside Claude using a local MCP connection
 
 ## Milestone 4 — Advanced 2D, compositing, and VFX
-- [ ] Bezier motion paths
+- [x] Cubic Bezier motion paths with timed, continuous segments
 - [ ] Masks and blend modes
 - [x] Linear gradients on rectangle and ellipse shape layers
 - [ ] Advanced typography controls
