@@ -20,11 +20,11 @@ The user can move freely between these approaches inside one application and one
 
 1. **Professional capability first.** Build a serious creative engine for 2D/3D motion graphics, animation, VFX, compositing, audio, and production rendering.
 2. **AI is deeply integrated.** AI should understand project structure and operate real engine capabilities—not merely give tutorials or generate flattened video files.
-3. **Direct control always remains.** Every important AI-created element must be inspectable and editable manually. All professional tools remain available without AI.
+3. **Direct control always remains.** Every important AI-created element must be inspectable and editable manually. All professional tools remain available without AI. The editor, project format, renderer, timeline, effects, compositing, media pipeline, and export must not depend on an AI provider being configured or reachable.
 4. **One project, two ways to work.** AI-directed and manual workflows operate on the same scene graph, timeline, assets, effects, and project format.
 5. **AI proposes and executes with permission.** Users can inspect plans and changes, approve them, refine them, or undo them. High-impact, destructive, external, or paid actions require appropriate confirmation.
 6. **Provider independence.** Support multiple AI providers and models through adapters. Users choose providers, models, routing rules, and limits. No silent paid fallback.
-7. **No mandatory cloud dependency.** Project editing and local rendering should work without a Motion Engine account, cloud server, or AI subscription. Remote AI is an optional capability.
+7. **No mandatory cloud dependency.** Project editing and local rendering should work without a Motion Engine account, cloud server, or AI subscription. Remote AI is an optional capability. The core application must remain fully useful when every AI integration is disabled, offline, rate-limited, or unavailable.
 8. **Professional output, not opaque output.** AI should create editable scenes, objects, keyframes, materials, effects, masks, and compositions—not only a final flattened render.
 9. **Usability through intelligence.** The application becomes easier to use because AI can interpret intent, configure complex tools, diagnose problems, and automate repetitive work—not because professional controls are removed.
 10. **Reliable and transparent operation.** Show progress, resource use, render state, provider usage, errors, and quality trade-offs clearly.
@@ -81,6 +81,9 @@ Every AI-operated capability should have a corresponding direct-control path whe
 ## Architecture implications
 
 - The project model must represent professional editable content and remain deterministic and versioned.
+- The editing engine, project model, renderer, media handling, and export pipeline must have no runtime dependency on AI crates, provider credentials, or remote services. AI integrations sit above the engine and call its public typed operations.
+- Manual UI actions and AI-generated edits should converge on the same validated command layer. The command layer must be usable without initializing an AI provider.
+- Provider adapters are optional plugins/integrations. Removing or breaking one provider must not affect opening, editing, saving, previewing, or rendering a project.
 - AI should operate through a typed, validated command/API layer shared with manual UI operations.
 - Renderer architecture should allow CPU fallback and future GPU acceleration.
 - 2D, 3D, compositing, media, and audio systems should be modular and testable.
