@@ -37,7 +37,9 @@ Provider prices and reported usage are user-configurable/response-derived data, 
 
 The Rust crate builds and sends provider-specific requests for Gemini, Anthropic Messages, and OpenAI-compatible chat-completions endpoints. Authentication is represented as request headers, not URL query parameters. The asynchronous HTTP client uses a 15-second connection timeout, a 60-second overall timeout, disables redirects, and caps response bodies at 4 MiB before JSON parsing. Response parsing normalizes generated text and available input/output token counts. In-flight cancellation and mock-server connection tests remain outstanding.
 
-Unknown model pricing blocks routing until the user marks pricing as verified. Paid models also require explicit per-provider approval, and the default monthly budget in the desktop form is zero.\n\n## Desktop AI Director (initial advisory phase)
+Unknown model pricing blocks routing until the user marks pricing as verified. Paid models also require explicit per-provider approval, and the default monthly budget in the desktop form is zero.
+
+## Desktop AI Director (initial advisory phase)
 
 The desktop AI Director sends a user prompt together with composition dimensions, frame rate, duration, layer summaries, and the selected layer's basic properties. It displays the provider's response and reports estimated cost/usage. This first phase is advisory only: it does not modify the project or execute editor commands. The user must press Send to transmit data to the configured provider. Automatic paid fallback is not performed.
 
