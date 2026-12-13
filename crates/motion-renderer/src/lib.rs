@@ -95,7 +95,7 @@ fn render_frame_with_font(
                 if time_seconds < text.start_seconds || time_seconds >= text.end_seconds {
                     continue;
                 }
-                let transform = text.animation.evaluate(time_seconds, text.transform);
+                let transform = text.animation.evaluate_with_motion_path(\n                    time_seconds, text.transform, text.motion_path.as_ref(),\n                );
                 draw_text(
                     &mut pixels, width, height, &font, &text.text,
                     text.font_size, text.fill, transform,
@@ -105,7 +105,7 @@ fn render_frame_with_font(
                 if time_seconds < shape.start_seconds || time_seconds >= shape.end_seconds {
                     continue;
                 }
-                let transform = shape.animation.evaluate(time_seconds, shape.transform);
+                let transform = shape.animation.evaluate_with_motion_path(\n                    time_seconds, shape.transform, shape.motion_path.as_ref(),\n                );
                 draw_shape(
                     &mut pixels, width, height, shape.width, shape.height,
                     &shape.shape, shape.fill, shape.gradient.as_ref(), transform,
