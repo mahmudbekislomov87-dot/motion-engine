@@ -364,6 +364,12 @@ pub enum ProviderProtocolError {
     UnknownModel,
     #[error("The provider response is invalid or does not contain generated text.")]
     InvalidResponse,
+    #[error("The provider request failed due to a network or timeout error.")]
+    Network,
+    #[error("The provider returned HTTP status {0}.")]
+    HttpStatus(u16),
+    #[error("The provider response exceeded the 4 MiB safety limit.")]
+    ResponseTooLarge,
     #[error("The provider response reported an error: {0}")]
     ProviderRejected(String),
 }
@@ -432,6 +438,53 @@ pub fn build_provider_http_request(
         }
     };
     Ok(ProviderHttpRequest { url, headers, body })
+}
+
+/// Sends one non-streaming provider request. Redirects are disabled to prevent
+/// credentials from being forwarded to a different host. Response bodies are
+/// bounded before JSON parsing; raw response bodies are never included in errors.
+pub async fn execute_provider_request(
+    provider: &ProviderConfig,
+    model_id: &str,
+    prompt: &str,
+    api_key: &str,
+) -> Result<NormalizedProviderResponse, ProviderProtocolError> {
+    const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+    let request = build_provider_http_request(provider, model_id, prompt, api_key)?;
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(60))
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| ProviderProtocolError::Network)?;
+
+    let mut builder = client.post(&request.url).json(&request.body);
+    for (name, value) in &request.headers {
+        let name = reqwest::header::HeaderName::from_bytes(name.as_bytes())
+            .map_err(|_| ProviderProtocolError::InvalidCredential)?;
+        let value = reqwest::header::HeaderValue::from_str(value)
+            .map_err(|_| ProviderProtocolError::InvalidCredential)?;
+        builder = builder.header(name, value);
+    }
+    let mut response = builder.send().await.map_err(|_| ProviderProtocolError::Network)?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(ProviderProtocolError::HttpStatus(status.as_u16()));
+    }
+    if response.content_length().is_some_and(|length| length > MAX_RESPONSE_BYTES as u64) {
+        return Err(ProviderProtocolError::ResponseTooLarge);
+    }
+
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| ProviderProtocolError::Network)? {
+        if bytes.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
+            return Err(ProviderProtocolError::ResponseTooLarge);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let body: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|_| ProviderProtocolError::InvalidResponse)?;
+    parse_provider_response(provider.kind, &body)
 }
 
 pub fn parse_provider_response(
