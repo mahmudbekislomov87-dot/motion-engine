@@ -79,7 +79,8 @@ Status marks indicate code currently present in the repository; they do not impl
 - [x] Initial AI Director prompt includes composition settings, layer summaries, and selected-layer context
 - [x] Broader project-aware context: timeline ranges, animation tracks, effect stacks, asset metadata, and render-queue state (without local output paths)
 - [x] Natural-language brief to versioned structured edit-plan response (bounded first operation set)
-- [ ] Typed engine command layer shared by AI and manual operations; it must remain available with AI disabled
+- [x] Provider-independent typed project command API for text, transform, fill, timing, effects, blend modes, keyframes, and layer deletion; manual inspector edits now use it
+- [ ] Route the complete AI edit-plan operation set through the same typed command API (including creation, masks, mattes, gradients, and shadows)
 - [ ] Add an AI-disabled integration test proving project open/edit/save/preview/render paths do not initialize or contact providers
 - [x] Validate AI edit plans (text/shape creation, timing, fill, blur/glow, transforms, keyframes, geometric alpha masks, track mattes, and blend modes) against project schema and render a proposed frame before applying
 - [x] Review/apply/reject bounded AI edit plans; applied changes enter project undo history
