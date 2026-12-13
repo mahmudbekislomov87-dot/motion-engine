@@ -29,7 +29,7 @@
 }
 .keyframe-edit-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 104px 26px;
+  grid-template-columns: 68px minmax(72px, 1fr) minmax(72px, 1fr) 104px 26px;
   align-items: center;
   gap: 6px;
   min-width: 0;
@@ -44,6 +44,26 @@
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 11px;
+}
+.keyframe-field {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  color: #858b9b;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+.keyframe-field input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 6px 5px;
+  border: 1px solid #343846;
+  border-radius: 5px;
+  background: #20232c;
+  color: #d7d9e1;
   font-size: 11px;
 }
 .keyframe-edit-row select {
