@@ -884,6 +884,8 @@ enum AiEditOperation {
         start_seconds: f64, end_seconds: f64, x: f64, y: f64,
     },
     SetText { layer_id: String, text: String },
+    SetFill { layer_id: String, fill: String },
+    SetEffect { layer_id: String, effect: String, value: f64 },
     SetTransform { layer_id: String, property: String, value: f64 },
     AddKeyframe { layer_id: String, property: String, time_seconds: f64, value: f64, #[serde(default)] easing: Option<String> },
 }
@@ -1008,6 +1010,29 @@ fn preview_ai_edit_plan(project_json: String, plan_json: String) -> Result<AiEdi
                 }
                 layer["text"] = serde_json::Value::String(text.clone());
                 changes.push(format!("Update text on layer {layer_id}"));
+            }
+            AiEditOperation::SetFill { layer_id, fill } => {
+                let color = ai_plan_color(&fill)?;
+                let layer = ai_plan_layer_mut(&mut project, &layer_id)?;
+                match layer.get("kind").and_then(|value| value.as_str()) {
+                    Some("text") | Some("shape") => {
+                        layer["fill"] = color;
+                        changes.push(format!("Set fill color on layer {layer_id}"));
+                    }
+                    _ => return Err(format!("Layer {layer_id} does not support a fill color.")),
+                }
+            }
+            AiEditOperation::SetEffect { layer_id, effect, value } => {
+                if !value.is_finite() || !(0.0..=64.0).contains(&value)
+                    || !["blur_radius","glow_radius"].contains(&effect.as_str()) {
+                    return Err("AI effect operation supports blur_radius or glow_radius from 0 to 64.".into());
+                }
+                let layer = ai_plan_layer_mut(&mut project, &layer_id)?;
+                if !["text","shape"].contains(&layer.get("kind").and_then(|value| value.as_str()).unwrap_or("")) {
+                    return Err(format!("Layer {layer_id} does not support these visual effects."));
+                }
+                layer[&effect] = serde_json::json!(value);
+                changes.push(format!("Set {effect} to {value:.1} on layer {layer_id}"));
             }
             AiEditOperation::SetTransform { layer_id, property, value } => {
                 const PROPERTIES: &[&str] = &["x","y","scale_x","scale_y","rotation_degrees","opacity"];
