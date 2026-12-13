@@ -38,7 +38,7 @@
 
 ## Milestone 4 — Advanced 2D, compositing, and VFX
 - [x] Cubic Bezier motion paths with timed, continuous segments
-- [ ] Masks
+- [x] Local-space rectangle and ellipse alpha masks with inversion
 - [x] Normal, Multiply, Screen, Add, and Overlay layer blend modes
 - [x] Linear gradients on rectangle and ellipse shape layers
 - [ ] Advanced typography controls
