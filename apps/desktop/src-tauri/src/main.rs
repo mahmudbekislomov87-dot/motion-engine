@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use motion_core::Project;
-use motion_renderer::{export_mp4, render_frame, render_png, RenderOptions};
+use motion_renderer::{export_mp4_with_assets, render_frame_with_assets, render_png, RenderOptions};
 use base64::Engine as _;
 use std::fs;
 use std::path::PathBuf;
@@ -257,12 +257,14 @@ async fn export_video(
     font_path: String,
     output_path: String,
     ffmpeg_path: String,
+    project_path: String,
     overwrite: bool,
 ) -> Result<String, String> {
     let project = parse_valid_project(&project_json)?;
     let font = PathBuf::from(font_path);
     let output = PathBuf::from(output_path);
     let ffmpeg = PathBuf::from(ffmpeg_path);
+    let asset_root = PathBuf::from(&project_path).parent().map(PathBuf::from);
     if !font.is_file() {
         return Err(format!("Font file does not exist: {}", font.display()));
     }
@@ -279,7 +281,7 @@ async fn export_video(
         }
     }
     let result = tauri::async_runtime::spawn_blocking(move || {
-        export_mp4(&project, &font, &output, &ffmpeg, RenderOptions::default(), overwrite)
+        export_mp4_with_assets(&project, &font, &output, &ffmpeg, asset_root.as_deref(), RenderOptions::default(), overwrite)
             .map_err(|error| format!("Video export failed: {error}"))?;
         Ok::<String, String>(output.to_string_lossy().into_owned())
     }).await.map_err(|error| format!("Export task failed: {error}"))??;
@@ -291,6 +293,7 @@ fn render_preview_frame(
     project_json: String,
     font_path: String,
     time_seconds: f64,
+    project_path: String,
 ) -> Result<String, String> {
     let project = parse_valid_project(&project_json)?;
     if !time_seconds.is_finite()
@@ -303,7 +306,8 @@ fn render_preview_frame(
     if !font.is_file() {
         return Err(format!("Font file does not exist: {}", font.display()));
     }
-    let pixels = render_frame(&project, time_seconds, &font, RenderOptions::default())
+    let asset_root = PathBuf::from(&project_path).parent().map(PathBuf::from);
+    let pixels = render_frame_with_assets(&project, time_seconds, &font, asset_root.as_deref(), RenderOptions::default())
         .map_err(|error| format!("Preview render failed: {error}"))?;
     let mut png_bytes = Vec::new();
     {
