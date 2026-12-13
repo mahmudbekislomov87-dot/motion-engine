@@ -353,6 +353,19 @@ pub fn render_png(
     write_png(&pixels, project.composition.width, project.composition.height, output_path)
 }
 
+/// Render a PNG frame while resolving image-layer paths relative to the project folder.
+pub fn render_png_with_assets(
+    project: &Project,
+    time_seconds: f64,
+    font_path: &Path,
+    output_path: &Path,
+    asset_root: Option<&Path>,
+    options: RenderOptions,
+) -> Result<(), RenderError> {
+    let pixels = render_frame_with_assets(project, time_seconds, font_path, asset_root, options)?;
+    write_png(&pixels, project.composition.width, project.composition.height, output_path)
+}
+
 fn write_png(
     pixels: &[u8],
     width: u32,
