@@ -146,6 +146,9 @@ impl ScalarTrack {
     /// Evaluate this track at a timeline time. Values outside the keyframe
     /// range hold the nearest endpoint; an empty track returns the base value.
     pub fn evaluate(&self, time_seconds: f64, base_value: f64) -> f64 {
+        if time_seconds.is_nan() {
+            return base_value;
+        }
         match self.keyframes.as_slice() {
             [] => base_value,
             [only] => only.value,
@@ -252,6 +255,8 @@ pub enum ProjectError {
     InvalidShapeSize,
     #[error("color channels must be within 0.0..=1.0")]
     InvalidColor,
+    #[error("transform values must be finite")]
+    InvalidTransform,
     #[error("keyframe time and value must be finite and time must be in the composition")]
     InvalidKeyframe,
     #[error("keyframe times must be strictly increasing")]
@@ -283,6 +288,7 @@ impl Project {
                     if !text.font_size.is_finite() || text.font_size <= 0.0 {
                         return Err(ProjectError::InvalidFontSize);
                     }
+                    validate_transform(text.transform)?;
                     text.animation.validate(comp.duration_seconds)?;
                 }
                 Layer::Shape(shape) => {
@@ -295,6 +301,7 @@ impl Project {
                     {
                         return Err(ProjectError::InvalidShapeSize);
                     }
+                    validate_transform(shape.transform)?;
                     shape.animation.validate(comp.duration_seconds)?;
                 }
             }
@@ -320,6 +327,25 @@ impl Project {
             _ => None,
         })
     }
+}
+
+fn validate_transform(transform: Transform) -> Result<(), ProjectError> {
+    for value in [
+        transform.x,
+        transform.y,
+        transform.scale_x,
+        transform.scale_y,
+        transform.rotation_degrees,
+        transform.opacity,
+    ] {
+        if !value.is_finite() {
+            return Err(ProjectError::InvalidTransform);
+        }
+    }
+    if !(0.0..=1.0).contains(&transform.opacity) {
+        return Err(ProjectError::InvalidOpacity);
+    }
+    Ok(())
 }
 
 fn validate_common(
