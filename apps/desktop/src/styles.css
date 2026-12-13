@@ -185,3 +185,30 @@
 .render-status-dot.completed { background: #62c79a; }
 .render-status-dot.failed, .render-status-dot.interrupted { background: #e17d83; }
 .render-status-dot.cancelled { background: #8b91a0; }
+
+
+.provider-settings{max-height:48vh;overflow:auto;margin-top:10px;padding:10px;border:1px solid #343746;border-radius:7px;background:#151720}
+.provider-settings-heading{display:flex;justify-content:space-between;align-items:center;margin:2px 0 8px;color:#aeb2bf;font-size:9px;font-weight:700;letter-spacing:.09em}
+.provider-settings-heading span{color:#8b7cff}
+.provider-empty{padding:7px 0;color:#777d8c}
+.provider-row{display:flex;align-items:center;gap:6px;padding:7px 0;border-bottom:1px solid #292d38}
+.provider-row-info{display:grid;gap:3px;flex:1;min-width:0}
+.provider-row-info b{font-size:10px;color:#e0e2eb;font-weight:600}
+.provider-row-info small{font-size:8px;color:#818899;overflow-wrap:anywhere}
+.provider-row>button{padding:4px 7px;border:1px solid #3b4050;border-radius:4px;background:#222631;color:#cdd0db;font-size:9px}
+.provider-row>button.provider-remove{color:#e69aa0;border-color:#57383e}
+.provider-form{display:grid;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid #343746}
+.provider-form>label{display:grid;gap:4px;color:#aeb2bf;font-size:9px}
+.provider-form input:not([type=checkbox]),.provider-form select{width:100%;min-width:0;box-sizing:border-box;padding:7px 8px;border:1px solid #363b49;border-radius:5px;background:#20232d;color:#e1e3eb;font-size:10px}
+.provider-capabilities{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.provider-capabilities>span{grid-column:1/-1;color:#8c92a2;font-size:9px;letter-spacing:.07em}
+.provider-capabilities label,.provider-toggle{display:flex!important;align-items:center;gap:6px;color:#b7bbc8;font-size:9px}
+.provider-capabilities input,.provider-toggle input{accent-color:#8b7cff}
+.provider-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.provider-grid label{display:grid;gap:4px;color:#aeb2bf;font-size:8px}
+.provider-form-actions{display:flex;gap:7px}
+.provider-form-actions button{flex:1;padding:8px;border:1px solid #6e62c6;border-radius:5px;background:#5145a0;color:white;font-size:10px}
+.provider-form-actions button:disabled{opacity:.45}
+.provider-form-actions button.provider-secondary{border-color:#3b4050;background:#222631;color:#cdd0db}
+.provider-message{padding:7px;border:1px solid #39443f;border-radius:5px;background:#1b2824;color:#a9d9c3;font-size:9px;overflow-wrap:anywhere}
+.provider-security-note{color:#7e8493;font-size:8px;line-height:1.5}
