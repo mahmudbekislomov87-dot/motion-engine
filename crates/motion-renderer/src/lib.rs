@@ -667,6 +667,19 @@ mod tests {
     }
 
     #[test]
+    fn outer_glow_adds_blurred_alpha_around_the_original_layer() {
+        let mut source = vec![0_u8; 5 * 4];
+        source[2 * 4..2 * 4 + 4].copy_from_slice(&[255, 40, 10, 255]);
+        let mut destination = vec![0_u8; source.len()];
+        composite_layer_effects(
+            &mut destination, &source, 5, 1, 0.0, 1.0, BlendMode::Normal,
+        );
+        assert!(destination[1 * 4 + 3] > 0, "glow should spread to the left");
+        assert!(destination[3 * 4 + 3] > 0, "glow should spread to the right");
+        assert!(destination[2 * 4 + 3] >= source[2 * 4 + 3]);
+    }
+
+    #[test]
     fn supports_multiply_screen_add_and_overlay_blending() {
         let cases = [
             (BlendMode::Multiply, 64_u8),
