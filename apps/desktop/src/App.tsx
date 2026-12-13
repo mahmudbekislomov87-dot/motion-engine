@@ -41,7 +41,7 @@ function App() {
   const duration = document.composition.duration_seconds || 10;
   const selectedIndex = layers.findIndex((layer) => layer.id === selectedLayer);
   const selectedProjectLayer = document.composition.layers[selectedIndex] ?? null;
-  const selectedTransform = selectedProjectLayer?.transform ?? {};
+  const selectedTransform: Record<string, number> = selectedProjectLayer?.transform ?? {};
   const selectedKeyframes = useMemo(() => {
     if (!selectedProjectLayer) return [] as Array<{ property: TransformKey; time: number; value: number; easing: string }>;
     const animation = (selectedProjectLayer.animation ?? {}) as Record<string, { keyframes?: Array<{ time_seconds: number; value: number; easing?: string }> }>;
