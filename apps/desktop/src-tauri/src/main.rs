@@ -106,6 +106,7 @@ fn start_render_queue_worker(shared: Arc<Mutex<RenderJobManager>>) {
                 let progress_id = job_id.clone();
                 let progress = move |stage: &str, current: u64, total: u64| {
                     if let Ok(mut state) = update_shared.lock() {
+                        let mut should_persist = false;
                         if let Some(job) = state.jobs.iter_mut().find(|job| job.snapshot.id == progress_id) {
                             job.snapshot.status = "running".into();
                             job.snapshot.stage = stage.to_string();
@@ -113,11 +114,10 @@ fn start_render_queue_worker(shared: Arc<Mutex<RenderJobManager>>) {
                             job.snapshot.total = total;
                             job.snapshot.progress = if stage == "encoding" { 0.9 } else if total > 0 { current as f64 / total as f64 * 0.9 } else { 0.0 };
                             job.snapshot.message = if stage == "encoding" { "Encoding MP4 with FFmpeg…".into() } else { format!("Rendering frame {current} of {total}") };
-                            if current % 30 == 0 || current == total || stage == "encoding" {
-                                persist_render_job(&job.snapshot);
-                                persist_render_queue(&state);
-                            }
+                            should_persist = current % 30 == 0 || current == total || stage == "encoding";
+                            if should_persist { persist_render_job(&job.snapshot); }
                         }
+                        if should_persist { persist_render_queue(&state); }
                     }
                 };
                 export_mp4_with_assets_controlled(
@@ -625,6 +625,7 @@ fn restore_render_queue(project_path: String, manager: State<'_, Arc<Mutex<Rende
             if path.is_file() {
                 let bytes = fs::read(&path).map_err(|error| format!("Could not read render queue: {error}"))?;
                 state.jobs = serde_json::from_slice(&bytes).map_err(|error| format!("Render queue file is invalid: {error}"))?;
+                let mut queued_ids = Vec::new();
                 for job in &mut state.jobs {
                     if job.snapshot.status == "running" {
                         job.snapshot.status = "interrupted".into();
@@ -632,10 +633,9 @@ fn restore_render_queue(project_path: String, manager: State<'_, Arc<Mutex<Rende
                         job.snapshot.message = "The app closed during this render. Requeue it to restart from frame 1.".into();
                         persist_render_job(&job.snapshot);
                     }
-                    if job.snapshot.status == "queued" {
-                        state.cancellations.insert(job.snapshot.id.clone(), Arc::new(AtomicBool::new(false)));
-                    }
+                    if job.snapshot.status == "queued" { queued_ids.push(job.snapshot.id.clone()); }
                 }
+                for id in queued_ids { state.cancellations.insert(id, Arc::new(AtomicBool::new(false))); }
                 persist_render_queue(&state);
             }
         }
