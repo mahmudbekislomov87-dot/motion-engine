@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Manager, State};
-use motion_ai::{route_task, AiProviderStore, AiRouteRequest, ProviderConfig};
+use motion_ai::{estimate_cost, execute_provider_request, route_task, AiProviderStore, AiRouteRequest, AiTextTaskResult, ProviderConfig};
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 struct RenderJobSnapshot {
@@ -849,6 +849,104 @@ fn ai_credential_entry(provider_id: &str) -> Result<keyring::Entry, String> {
         .map_err(|error| format!("Could not access the operating-system credential store: {error}"))
 }
 
+#[derive(serde::Serialize)]
+struct AiTextTaskResult {
+    text: String,
+    provider_id: String,
+    model_id: String,
+    input_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+    estimated_cost_micros: u64,
+    usage_estimated: bool,
+    billing_note: Option<String>,
+}
+
+#[tauri::command]
+async fn execute_ai_text_task(
+    app: AppHandle,
+    budget_lock: State<'_, Arc<Mutex<()>>>,
+    request: AiRouteRequest,
+    prompt: String,
+) -> Result<AiTextTaskResult, String> {
+    if prompt.trim().is_empty() || prompt.chars().count() > 1_000_000 {
+        return Err("Prompt must contain 1–1,000,000 characters.".into());
+    }
+
+    let (provider, model_id, api_key, reserved_cost) = {
+        let _guard = budget_lock.lock().map_err(|_| "AI budget lock is unavailable.")?;
+        let mut store = read_ai_provider_store(&app)?;
+        let route = route_task(&store, &request).map_err(|error| error.to_string())?;
+        let selected = route.selected;
+        let provider = store.providers.iter_mut()
+            .find(|item| item.id == selected.provider_id)
+            .ok_or_else(|| "Selected AI provider is no longer configured.".to_string())?;
+        let model = provider.models.iter()
+            .find(|item| item.id == selected.model_id && item.enabled)
+            .ok_or_else(|| "Selected AI model is no longer enabled.".to_string())?;
+        let key = ai_credential_entry(&provider.id)?.get_password()
+            .map_err(|_| "The selected provider API key is missing from the operating-system credential store.".to_string())?;
+        let provider_copy = provider.clone();
+        let model_id = model.id.clone();
+        let reserved_cost = selected.estimated_cost_micros;
+        provider.monthly_spend_micros = provider.monthly_spend_micros.saturating_add(reserved_cost);
+        write_ai_provider_store(&app, &store)?;
+        (provider_copy, model_id, key, reserved_cost)
+    };
+
+    let response = execute_provider_request(&provider, &model_id, &prompt, &api_key).await;
+    match response {
+        Ok(response) => {
+            let mut billing_note = None;
+            let mut final_cost = reserved_cost;
+            let usage_estimated = response.input_tokens.is_none() || response.output_tokens.is_none();
+            {
+                let _guard = budget_lock.lock().map_err(|_| "AI budget lock is unavailable after the provider request.")?;
+                match read_ai_provider_store(&app) {
+                    Ok(mut store) => {
+                        if let Some(provider) = store.providers.iter_mut().find(|item| item.id == provider.id) {
+                            if let Some(model) = provider.models.iter().find(|item| item.id == model_id) {
+                                final_cost = estimate_cost(
+                                    model,
+                                    response.input_tokens.unwrap_or(request.input_tokens),
+                                    response.output_tokens.unwrap_or(request.expected_output_tokens),
+                                );
+                                provider.monthly_spend_micros = provider.monthly_spend_micros
+                                    .saturating_sub(reserved_cost).saturating_add(final_cost);
+                            }
+                            if let Err(error) = write_ai_provider_store(&app, &store) {
+                                billing_note = Some(format!("Usage was returned, but the local spending ledger could not be updated: {error}"));
+                            }
+                        } else {
+                            billing_note = Some("Usage was returned, but the provider was removed before its spending ledger could be updated.".into());
+                        }
+                    }
+                    Err(error) => billing_note = Some(format!("Usage was returned, but the local spending ledger could not be read: {error}")),
+                }
+            }
+            Ok(AiTextTaskResult {
+                text: response.text,
+                provider_id: provider.id,
+                model_id,
+                input_tokens: response.input_tokens,
+                output_tokens: response.output_tokens,
+                estimated_cost_micros: final_cost,
+                usage_estimated,
+                billing_note,
+            })
+        }
+        Err(error) => {
+            let _guard = budget_lock.lock().map_err(|_| "AI budget lock is unavailable while releasing the reservation.")?;
+            if let Ok(mut store) = read_ai_provider_store(&app) {
+                if let Some(item) = store.providers.iter_mut().find(|item| item.id == provider.id) {
+                    item.monthly_spend_micros = item.monthly_spend_micros.saturating_sub(reserved_cost);
+                }
+                let _ = write_ai_provider_store(&app, &store);
+            }
+            Err(error.to_string())
+        }
+    }
+}
+
 #[tauri::command]
 fn plan_ai_route(app: AppHandle, request: AiRouteRequest) -> Result<motion_ai::AiRouteDecision, String> {
     let store = read_ai_provider_store(&app)?;
@@ -904,6 +1002,7 @@ fn main() {
     tauri::Builder::default()
         .manage(Mutex::new(VideoFrameCache::default()))
         .manage(Arc::new(Mutex::new(RenderJobManager::default())))
+        .manage(Arc::new(Mutex::new(())))
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             engine_status,
@@ -927,6 +1026,7 @@ fn main() {
             inspect_render_recovery,
             list_ai_providers,
             plan_ai_route,
+            execute_ai_text_task,
             save_ai_provider,
             remove_ai_provider
         ])
