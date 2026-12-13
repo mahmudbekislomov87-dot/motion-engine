@@ -12,6 +12,8 @@ type RenderJob = { id: string; status: "queued" | "running" | "completed" | "fai
 type AiProviderKind = "gemini" | "anthropic" | "open_ai_compatible";
 type AiCapability = "text" | "vision" | "structured_output" | "tool_use" | "long_context";
 type AiModel = { id: string; enabled: boolean; capabilities: AiCapability[]; input_price_micros_per_million: number; output_price_micros_per_million: number; pricing_configured: boolean };
+type AiRouteRequest = { task: "text_planning"; input_tokens: number; expected_output_tokens: number };
+type AiTextTaskResult = { text: string; provider_id: string; model_id: string; input_tokens: number | null; output_tokens: number | null; estimated_cost_micros: number; usage_estimated: boolean; billing_note: string | null };
 type AiProvider = { id: string; kind: AiProviderKind; display_name: string; endpoint: string | null; enabled: boolean; priority: number; allow_fallback: boolean; paid_requests_approved: boolean; monthly_budget_micros: number | null; monthly_spend_micros: number; credential_configured: boolean; models: AiModel[] };
 const AI_CAPABILITIES: AiCapability[] = ["text", "vision", "structured_output", "tool_use", "long_context"];
 
@@ -47,6 +49,8 @@ function App() {
   const [providerFallback, setProviderFallback] = useState(false);
   const [providerMessage, setProviderMessage] = useState("");
   const [providerBusy, setProviderBusy] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiResponse, setAiResponse] = useState<AiTextTaskResult | null>(null);
 
   const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null);
   const [bridgeError, setBridgeError] = useState(false);
@@ -182,6 +186,37 @@ function App() {
       setProviderMessage("Provider settings saved. The API key, if supplied, is stored in the operating-system credential store.");
     } catch (error) { setProviderMessage(String(error)); }
     finally { setProviderBusy(false); }
+  };
+
+  const runAiTask = async () => {
+    const userPrompt = prompt.trim();
+    if (!userPrompt || aiBusy) return;
+    setAiBusy(true);
+    setAiResponse(null);
+    setProviderMessage("");
+    try {
+      const selected = selectedProjectLayer
+        ? { name: selectedProjectLayer.name, kind: selectedProjectLayer.kind, transform: selectedProjectLayer.transform ?? {}, text: selectedProjectLayer.text ?? undefined }
+        : null;
+      const context = {
+        composition: { width: document.composition.width, height: document.composition.height, fps: document.composition.fps, duration_seconds: document.composition.duration_seconds },
+        layers: document.composition.layers.map((layer) => ({ id: layer.id, kind: layer.kind, name: layer.name, start_seconds: layer.start_seconds, end_seconds: layer.end_seconds })),
+        selected_layer: selected,
+      };
+      const fullPrompt = `You are the AI Director inside Motion Engine, a professional motion-design studio. Help the user plan work with precise, editable, practical steps. Do not claim to have changed the project: this request is advisory only.\n\nCurrent project context:\n${JSON.stringify(context)}\n\nUser request:\n${userPrompt}`;
+      const request: AiRouteRequest = {
+        task: "text_planning",
+        input_tokens: Math.max(1, Math.ceil(fullPrompt.length / 4)),
+        expected_output_tokens: 1200,
+      };
+      const result = await invoke<AiTextTaskResult>("execute_ai_text_task", { request, prompt: fullPrompt });
+      setAiResponse(result);
+      setAiProviders(await invoke<AiProvider[]>("list_ai_providers"));
+    } catch (error) {
+      setProviderMessage(`AI request failed: ${String(error)}`);
+    } finally {
+      setAiBusy(false);
+    }
   };
 
   const deleteProvider = async (id: string) => {
@@ -976,7 +1011,7 @@ function App() {
             <p className="muted small">{selectedProjectLayer ? "Changes apply to the selected layer." : "Select a layer to edit its properties."}</p>
             {(selectedProjectLayer?.kind === "text" || selectedProjectLayer?.kind === "shape") && <><div className="section-heading effects-heading">LAYER EFFECTS</div><div className="property-grid"><label>Gaussian blur<input type="number" min="0" max="64" step="0.5" value={Number(selectedProjectLayer.blur_radius ?? 0)} onChange={(event) => updateSelectedEffect("blur_radius", Number(event.target.value))} /></label><label>Outer glow<input type="number" min="0" max="64" step="0.5" value={Number(selectedProjectLayer.glow_radius ?? 0)} onChange={(event) => updateSelectedEffect("glow_radius", Number(event.target.value))} /></label></div></>}
           </div>
-          {assistantOpen && <div className="assistant-panel"><div className="assistant-title"><span className="sparkle">✦</span><b>AI Assistant</b><span className="beta">PREVIEW</span></div><p>AI provider connections are not implemented yet.</p><div className="assistant-prompt"><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe the motion design you want..." /><button type="button" disabled={!prompt.trim()} title="AI actions are not available yet">↑</button></div><button type="button" className="provider-button" onClick={() => setProviderSettingsOpen((open) => !open)}>{providerSettingsOpen ? "Hide provider settings" : "Configure AI providers"} <span>{providerSettingsOpen ? "−" : "→"}</span></button>
+          {assistantOpen && <div className="assistant-panel"><div className="assistant-title"><span className="sparkle">✦</span><b>AI Director</b><span className="beta">ADVISORY</span></div><p>Describe your goal. AI will analyze the current composition and selected layer, then return an editable-work plan. It will not change the project automatically.</p><div className="assistant-prompt"><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe the motion design you want..." /><button type="button" onClick={() => void runAiTask()} disabled={!prompt.trim() || aiBusy} title="Send request to the selected AI provider">{aiBusy ? "…" : "↑"}</button></div>{aiResponse && <div className="ai-response"><div className="provider-settings-heading">AI RESPONSE <span>{aiResponse.provider_id} · {aiResponse.model_id}</span></div><p>{aiResponse.text}</p><small>Estimated cost: ${(aiResponse.estimated_cost_micros / 1_000_000).toFixed(6)} · {aiResponse.usage_estimated ? "some token usage was estimated" : "provider-reported token usage"}{aiResponse.billing_note ? ` · ${aiResponse.billing_note}` : ""}</small></div>}<button type="button" className="provider-button" onClick={() => setProviderSettingsOpen((open) => !open)}>{providerSettingsOpen ? "Hide provider settings" : "Configure AI providers"} <span>{providerSettingsOpen ? "−" : "→"}</span></button>
             {providerSettingsOpen && <div className="provider-settings">
               <div className="provider-settings-heading">CONNECTED PROVIDERS <span>{aiProviders.length}</span></div>
               {aiProviders.length === 0 ? <p className="provider-empty">No providers configured yet.</p> : aiProviders.map((provider) => <div className="provider-row" key={provider.id}>
@@ -1005,7 +1040,7 @@ function App() {
                 <label className="provider-toggle"><input type="checkbox" checked={providerFallback} onChange={(event) => setProviderFallback(event.target.checked)} />Allow as automatic fallback (when permitted)</label>
                 <div className="provider-form-actions"><button type="button" onClick={() => void saveProvider()} disabled={providerBusy}>Save provider</button><button type="button" className="provider-secondary" onClick={resetProviderForm}>Clear form</button></div>
                 {providerMessage && <p className="provider-message">{providerMessage}</p>}
-                <p className="provider-security-note">API keys are stored in the operating-system credential vault, not in project files. No AI request is sent by this settings screen. Provider HTTP adapters are the next implementation step.</p>
+                <p className="provider-security-note">API keys are stored in the operating-system credential vault, not in project files. Requests leave this device only when you press Send. No automatic paid fallback is performed. AI responses are advisory and do not modify your project yet.</p>
               </div>
             </div>}</div>}
         </aside>
