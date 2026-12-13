@@ -52,6 +52,8 @@ pub struct TextLayer {
     pub blur_radius: f64,
     #[serde(default)]
     pub glow_radius: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drop_shadow: Option<DropShadow>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -78,6 +80,8 @@ pub struct ShapeLayer {
     pub blur_radius: f64,
     #[serde(default)]
     pub glow_radius: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drop_shadow: Option<DropShadow>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -86,6 +90,15 @@ pub struct LinearGradient {
     pub end: Color,
     /// Direction in degrees: 0 is left-to-right, 90 is top-to-bottom.
     pub angle_degrees: f64,
+}
+
+/// A colored shadow cast by the alpha silhouette of a layer.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct DropShadow {
+    pub color: Color,
+    pub offset_x: f64,
+    pub offset_y: f64,
+    pub blur_radius: f64,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -458,6 +471,8 @@ pub enum ProjectError {
     InvalidMask,
     #[error("Gaussian blur radius must be finite and between 0 and 64 pixels")]
     InvalidBlurRadius,
+    #[error("drop shadow color, offsets, or blur radius are invalid")]
+    InvalidDropShadow,
     #[error("Bezier motion path must contain at least one segment")]
     EmptyMotionPath,
     #[error("Bezier motion path contains invalid time or coordinates")]
@@ -520,6 +535,7 @@ impl Project {
                     }
                     validate_blur_radius(text.blur_radius)?;
                     validate_blur_radius(text.glow_radius)?;
+                    if let Some(shadow) = text.drop_shadow { validate_drop_shadow(shadow)?; }
                 }
                 Layer::Shape(shape) => {
                     validate_common(
@@ -548,6 +564,7 @@ impl Project {
                     }
                     validate_blur_radius(shape.blur_radius)?;
                     validate_blur_radius(shape.glow_radius)?;
+                    if let Some(shadow) = shape.drop_shadow { validate_drop_shadow(shadow)?; }
                 }
             }
         }
@@ -576,6 +593,17 @@ impl Project {
             _ => None,
         })
     }
+}
+
+fn validate_drop_shadow(shadow: DropShadow) -> Result<(), ProjectError> {
+    if !shadow.offset_x.is_finite() || !shadow.offset_y.is_finite()
+        || !shadow.blur_radius.is_finite()
+        || !(0.0..=64.0).contains(&shadow.blur_radius)
+        || validate_color(&shadow.color).is_err()
+    {
+        return Err(ProjectError::InvalidDropShadow);
+    }
+    Ok(())
 }
 
 fn validate_blur_radius(radius: f64) -> Result<(), ProjectError> {
@@ -662,6 +690,7 @@ mod tests {
                     mask: None,
                     blur_radius: 0.0,
                     glow_radius: 0.0,
+                    drop_shadow: None,
                     animation: TransformAnimation {
                         x: ScalarTrack {
                             keyframes: vec![
@@ -784,6 +813,7 @@ mod tests {
             mask: None,
             blur_radius: 0.0,
                     glow_radius: 0.0,
+                    drop_shadow: None,
         }));
         assert_eq!(project.validate(), Ok(()));
     }
@@ -811,6 +841,7 @@ mod tests {
             mask: None,
             blur_radius: 0.0,
                     glow_radius: 0.0,
+                    drop_shadow: None,
         }));
         assert_eq!(project.validate(), Err(ProjectError::InvalidGradientAngle));
     }
