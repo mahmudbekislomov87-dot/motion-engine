@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BlendMode, Color, Keyframe, Layer, Project,
+    BlendMode, Color, Easing, Keyframe, Layer, Project,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
