@@ -233,6 +233,10 @@ function App() {
         '- clear_track_matte: {op:"clear_track_matte",layer_id}.\n' +
         '- set_blend_mode: {op:"set_blend_mode",layer_id,mode:"normal"|"multiply"|"screen"|"add"|"overlay"}; visual layers only.\n' +
         '- set_fill: {op:"set_fill",layer_id,fill}; text/shape layer only.\n' +
+        '- set_gradient: {op:"set_gradient",layer_id,start_color,end_color,angle_degrees}; shape layers only; use hex colors.\n' +
+        '- clear_gradient: {op:"clear_gradient",layer_id}; shape layers only.\n' +
+        '- set_drop_shadow: {op:"set_drop_shadow",layer_id,color,offset_x,offset_y,blur_radius}; text/shape layers only; blur 0..256.\n' +
+        '- clear_drop_shadow: {op:"clear_drop_shadow",layer_id}; text/shape layers only.\n' +
         '- set_effect: {op:"set_effect",layer_id,effect,value}; effect is blur_radius or glow_radius, value 0..64.\n' +
         '- set_transform: {op:"set_transform",layer_id,property,value}; property: x,y,scale_x,scale_y,rotation_degrees,opacity.\n' +
         '- add_keyframe: {op:"add_keyframe",layer_id,property,time_seconds,value,easing}; easing: linear,ease_in,ease_out,ease_in_out.\n' +
