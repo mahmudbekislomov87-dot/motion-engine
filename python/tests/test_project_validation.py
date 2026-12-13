@@ -98,6 +98,17 @@ class ProjectValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "between 0 and 1"):
             _validate_project(project)
 
+    def test_accepts_valid_gaussian_blur_radius(self):
+        project = valid_project()
+        project["composition"]["layers"][0]["blur_radius"] = 12.5
+        _validate_project(project)
+
+    def test_rejects_excessive_gaussian_blur_radius(self):
+        project = valid_project()
+        project["composition"]["layers"][0]["blur_radius"] = 65.0
+        with self.assertRaisesRegex(ValueError, "blur_radius"):
+            _validate_project(project)
+
     def test_accepts_valid_alpha_mask(self):
         project = valid_project()
         project["composition"]["layers"][0]["mask"] = {
