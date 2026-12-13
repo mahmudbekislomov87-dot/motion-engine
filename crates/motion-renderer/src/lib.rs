@@ -98,14 +98,16 @@ fn render_frame_with_font(
                 let transform = text.animation.evaluate_with_motion_path(
                     time_seconds, text.transform, text.motion_path.as_ref(),
                 );
-                if text.blur_radius > 0.0 {
+                if text.blur_radius > 0.0 || text.glow_radius > 0.0 {
                     let mut layer_pixels = vec![0_u8; byte_count];
                     draw_text(
                         &mut layer_pixels, width, height, &font, &text.text,
                         text.font_size, text.fill, BlendMode::Normal, text.mask.as_ref(), transform,
                     );
-                    gaussian_blur_rgba(&mut layer_pixels, width, height, text.blur_radius);
-                    composite_layer(&mut pixels, &layer_pixels, width, height, text.blend_mode);
+                    composite_layer_effects(
+                        &mut pixels, &layer_pixels, width, height,
+                        text.blur_radius, text.glow_radius, text.blend_mode,
+                    );
                 } else {
                     draw_text(
                         &mut pixels, width, height, &font, &text.text,
@@ -120,15 +122,17 @@ fn render_frame_with_font(
                 let transform = shape.animation.evaluate_with_motion_path(
                     time_seconds, shape.transform, shape.motion_path.as_ref(),
                 );
-                if shape.blur_radius > 0.0 {
+                if shape.blur_radius > 0.0 || shape.glow_radius > 0.0 {
                     let mut layer_pixels = vec![0_u8; byte_count];
                     draw_shape(
                         &mut layer_pixels, width, height, shape.width, shape.height,
                         &shape.shape, shape.fill, shape.gradient.as_ref(), shape.mask.as_ref(),
                         BlendMode::Normal, transform,
                     );
-                    gaussian_blur_rgba(&mut layer_pixels, width, height, shape.blur_radius);
-                    composite_layer(&mut pixels, &layer_pixels, width, height, shape.blend_mode);
+                    composite_layer_effects(
+                        &mut pixels, &layer_pixels, width, height,
+                        shape.blur_radius, shape.glow_radius, shape.blend_mode,
+                    );
                 } else {
                     draw_shape(
                         &mut pixels, width, height, shape.width, shape.height,
@@ -480,6 +484,30 @@ fn gaussian_blur_rgba(pixels: &mut [u8], width: usize, height: usize, sigma: f64
             pixels[target + 3] = alpha.round() as u8;
         }
     }
+}
+
+/// Composite a rendered layer with optional outer glow and Gaussian blur.
+/// Glow is generated from the layer alpha, blurred, additively composited,
+/// then the original layer is composited on top.
+fn composite_layer_effects(
+    destination: &mut [u8],
+    source: &[u8],
+    width: usize,
+    height: usize,
+    blur_radius: f64,
+    glow_radius: f64,
+    blend_mode: BlendMode,
+) {
+    if glow_radius > 0.0 {
+        let mut glow = source.to_vec();
+        gaussian_blur_rgba(&mut glow, width, height, glow_radius);
+        composite_layer(destination, &glow, width, height, BlendMode::Add);
+    }
+    let mut foreground = source.to_vec();
+    if blur_radius > 0.0 {
+        gaussian_blur_rgba(&mut foreground, width, height, blur_radius);
+    }
+    composite_layer(destination, &foreground, width, height, blend_mode);
 }
 
 fn composite_layer(
