@@ -109,6 +109,17 @@ class ProjectValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "blur_radius"):
             _validate_project(project)
 
+    def test_accepts_valid_glow_radius(self):
+        project = valid_project()
+        project["composition"]["layers"][0]["glow_radius"] = 18.0
+        _validate_project(project)
+
+    def test_rejects_excessive_glow_radius(self):
+        project = valid_project()
+        project["composition"]["layers"][0]["glow_radius"] = 65.0
+        with self.assertRaisesRegex(ValueError, "glow_radius"):
+            _validate_project(project)
+
     def test_accepts_valid_alpha_mask(self):
         project = valid_project()
         project["composition"]["layers"][0]["mask"] = {
