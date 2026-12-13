@@ -5,7 +5,7 @@
 
 use fontdue::{Font, FontSettings};
 use motion_core::{AlphaMask, AudioLayer, BlendMode, Color, DropShadow, Layer, LinearGradient, Project, ShapeKind, TrackMatte, TrackMatteMode, Transform};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
@@ -18,6 +18,41 @@ struct DecodedImage {
     width: usize,
     height: usize,
     rgba: Vec<u8>,
+}
+
+/// Bounded cache for decoded video frames shared across preview requests.
+/// The cache stores at most eight frames to keep memory use predictable.
+#[derive(Debug)]
+pub struct VideoFrameCache {
+    entries: HashMap<String, DecodedImage>,
+    order: VecDeque<String>,
+}
+
+impl Default for VideoFrameCache {
+    fn default() -> Self { Self { entries: HashMap::new(), order: VecDeque::new() } }
+}
+
+impl VideoFrameCache {
+    const MAX_ENTRIES: usize = 8;
+    fn get(&mut self, key: &str) -> Option<DecodedImage> {
+        let frame = self.entries.get(key)?.clone();
+        if let Some(index) = self.order.iter().position(|item| item == key) { self.order.remove(index); }
+        self.order.push_back(key.to_string());
+        Some(frame)
+    }
+    fn insert(&mut self, key: String, frame: DecodedImage) {
+        if self.entries.contains_key(&key) {
+            self.entries.insert(key.clone(), frame);
+            if let Some(index) = self.order.iter().position(|item| item == &key) { self.order.remove(index); }
+            self.order.push_back(key);
+            return;
+        }
+        while self.entries.len() >= Self::MAX_ENTRIES {
+            if let Some(oldest) = self.order.pop_front() { self.entries.remove(&oldest); } else { break; }
+        }
+        self.order.push_back(key.clone());
+        self.entries.insert(key, frame);
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -78,6 +113,7 @@ fn load_video_assets(
     time_seconds: f64,
     asset_root: Option<&Path>,
     ffmpeg_path: Option<&Path>,
+    persistent_cache: Option<&mut VideoFrameCache>,
 ) -> Result<HashMap<String, DecodedImage>, RenderError> {
     let active = project.composition.layers.iter().filter_map(|layer| {
         if let Layer::Video(video) = layer {
@@ -102,6 +138,15 @@ fn load_video_assets(
         }
         let source_time = video.source_in_seconds
             + (time_seconds - video.start_seconds) * video.playback_rate;
+        let metadata = fs::metadata(&path).map_err(|error| RenderError::Video(error.to_string()))?;
+        let modified = metadata.modified().ok()
+            .and_then(|value| value.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|value| value.as_nanos()).unwrap_or(0);
+        let cache_key = format!("{}:{}:{}:{source_time:.6}", path.display(), metadata.len(), modified);
+        if let Some(frame) = persistent_cache.as_deref_mut().and_then(|store| store.get(&cache_key)) {
+            cache.insert(video.id.clone(), frame);
+            continue;
+        }
         let output = Command::new(ffmpeg)
             .arg("-hide_banner").arg("-loglevel").arg("error")
             .arg("-ss").arg(format!("{source_time:.6}"))
@@ -121,9 +166,11 @@ fn load_video_assets(
         let (width, height) = decoded.dimensions();
         let count = (width as usize).checked_mul(height as usize).ok_or(RenderError::FrameTooLarge)?;
         if width == 0 || height == 0 || count > 40_000_000 { return Err(RenderError::FrameTooLarge); }
-        cache.insert(video.id.clone(), DecodedImage {
+        let frame = DecodedImage {
             width: width as usize, height: height as usize, rgba: decoded.into_raw(),
-        });
+        };
+        if let Some(store) = persistent_cache.as_deref_mut() { store.insert(cache_key, frame.clone()); }
+        cache.insert(video.id.clone(), frame);
     }
     Ok(cache)
 }
@@ -193,20 +240,23 @@ pub fn render_frame_with_assets(
 
 /// Render a frame with optional FFmpeg decoding for active video layers.
 pub fn render_frame_with_media(
-    project: &Project,
-    time_seconds: f64,
-    font_path: &Path,
-    asset_root: Option<&Path>,
-    ffmpeg_path: Option<&Path>,
-    options: RenderOptions,
+    project: &Project, time_seconds: f64, font_path: &Path, asset_root: Option<&Path>,
+    ffmpeg_path: Option<&Path>, options: RenderOptions,
+) -> Result<Vec<u8>, RenderError> {
+    let mut cache = VideoFrameCache::default();
+    render_frame_with_media_cached(project, time_seconds, font_path, asset_root, ffmpeg_path, options, &mut cache)
+}
+
+/// Render a frame using a caller-owned cache that persists between preview requests.
+pub fn render_frame_with_media_cached(
+    project: &Project, time_seconds: f64, font_path: &Path, asset_root: Option<&Path>,
+    ffmpeg_path: Option<&Path>, options: RenderOptions, video_frame_cache: &mut VideoFrameCache,
 ) -> Result<Vec<u8>, RenderError> {
     project.validate()?;
-    if !time_seconds.is_finite() {
-        return Err(RenderError::InvalidFrameRate);
-    }
+    if !time_seconds.is_finite() { return Err(RenderError::InvalidFrameRate); }
     let font = load_font(font_path)?;
     let image_cache = load_image_assets(project, asset_root)?;
-    let video_cache = load_video_assets(project, time_seconds, asset_root, ffmpeg_path)?;
+    let video_cache = load_video_assets(project, time_seconds, asset_root, ffmpeg_path, Some(video_frame_cache))?;
     render_frame_with_font(project, time_seconds, &font, &image_cache, &video_cache, options)
 }
 
