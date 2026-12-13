@@ -285,4 +285,35 @@ mod tests {
         ProjectCommand::DeleteLayer { layer_id: "title".into() }.apply(&mut project).unwrap();
         assert!(project.composition.layers.is_empty());
     }
+
+    #[test]
+    fn updates_fill_and_timing_through_shared_commands() {
+        let mut project = project();
+        let color = Color { r: 0.2, g: 0.4, b: 0.6, a: 1.0 };
+        ProjectCommand::SetFill { layer_id: "title".into(), color }.apply(&mut project).unwrap();
+        ProjectCommand::SetTiming {
+            layer_id: "title".into(), start_seconds: 1.0, end_seconds: 4.0,
+        }.apply(&mut project).unwrap();
+        let Layer::Text(layer) = &project.composition.layers[0] else { panic!("expected text layer") };
+        assert_eq!(layer.fill, color);
+        assert_eq!(layer.start_seconds, 1.0);
+        assert_eq!(layer.end_seconds, 4.0);
+    }
+
+    #[test]
+    fn duplicate_keyframe_is_rejected_without_mutating_project() {
+        let mut project = project();
+        let keyframe = Keyframe {
+            time_seconds: 1.0, value: 100.0, easing: Easing::Linear,
+        };
+        ProjectCommand::AddKeyframe {
+            layer_id: "title".into(), property: TransformProperty::X, keyframe: keyframe.clone(),
+        }.apply(&mut project).unwrap();
+        let original = project.clone();
+        let result = ProjectCommand::AddKeyframe {
+            layer_id: "title".into(), property: TransformProperty::X, keyframe,
+        }.apply(&mut project);
+        assert!(result.is_err());
+        assert_eq!(project, original);
+    }
 }
