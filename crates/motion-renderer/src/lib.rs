@@ -4,7 +4,8 @@
 //! yet a GPU renderer or a full professional compositing pipeline.
 
 use fontdue::{Font, FontSettings};
-use motion_core::{AlphaMask, BlendMode, Color, DropShadow, Layer, LinearGradient, Project, ShapeKind, Transform};
+use motion_core::{AlphaMask, BlendMode, Color, DropShadow, Layer, LinearGradient, Project, ShapeKind, TrackMatte, TrackMatteMode, Transform};
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
@@ -89,61 +90,125 @@ fn render_frame_with_font(
         pixel.copy_from_slice(&bg);
     }
 
-    for layer in &project.composition.layers {
+    let matte_source_ids: HashSet<&str> = project.composition.layers.iter().filter_map(|layer| {
         match layer {
-            Layer::Text(text) => {
-                if time_seconds < text.start_seconds || time_seconds >= text.end_seconds {
-                    continue;
-                }
-                let transform = text.animation.evaluate_with_motion_path(
-                    time_seconds, text.transform, text.motion_path.as_ref(),
-                );
-                if text.blur_radius > 0.0 || text.glow_radius > 0.0 || text.drop_shadow.is_some() {
-                    let mut layer_pixels = vec![0_u8; byte_count];
-                    draw_text(
-                        &mut layer_pixels, width, height, &font, &text.text,
-                        text.font_size, text.fill, BlendMode::Normal, text.mask.as_ref(), transform,
-                    );
-                    composite_layer_effects(
-                        &mut pixels, &layer_pixels, width, height,
-                        text.blur_radius, text.glow_radius, text.drop_shadow, text.blend_mode,
-                    );
-                } else {
-                    draw_text(
-                        &mut pixels, width, height, &font, &text.text,
-                        text.font_size, text.fill, text.blend_mode, text.mask.as_ref(), transform,
-                    );
-                }
+            Layer::Text(text) => text.track_matte.as_ref().map(|matte| matte.source_layer_id.as_str()),
+            Layer::Shape(shape) => shape.track_matte.as_ref().map(|matte| matte.source_layer_id.as_str()),
+        }
+    }).collect();
+
+    // Matte source layers are rendered once into transparent buffers and are
+    // not drawn as visible layers. This keeps the matte independent of stack order.
+    let mut matte_cache: HashMap<String, Vec<u8>> = HashMap::new();
+    for source_id in &matte_source_ids {
+        if let Some(source_layer) = project.composition.layers.iter().find(|layer| layer_id(layer) == *source_id) {
+            let source_pixels = render_layer_pixels(
+                source_layer, time_seconds, font, width, height, byte_count,
+            );
+            matte_cache.insert((*source_id).to_string(), source_pixels);
+        }
+    }
+
+    for layer in &project.composition.layers {
+        if matte_source_ids.contains(layer_id(layer)) || !layer_is_active(layer, time_seconds) {
+            continue;
+        }
+        let mut layer_pixels = render_layer_pixels(
+            layer, time_seconds, font, width, height, byte_count,
+        );
+        let matte = layer_track_matte(layer);
+        if let Some(matte) = matte {
+            if let Some(matte_pixels) = matte_cache.get(&matte.source_layer_id) {
+                apply_track_matte(&mut layer_pixels, matte_pixels, matte.mode);
             }
-            Layer::Shape(shape) => {
-                if time_seconds < shape.start_seconds || time_seconds >= shape.end_seconds {
-                    continue;
-                }
-                let transform = shape.animation.evaluate_with_motion_path(
-                    time_seconds, shape.transform, shape.motion_path.as_ref(),
-                );
-                if shape.blur_radius > 0.0 || shape.glow_radius > 0.0 || shape.drop_shadow.is_some() {
-                    let mut layer_pixels = vec![0_u8; byte_count];
-                    draw_shape(
-                        &mut layer_pixels, width, height, shape.width, shape.height,
-                        &shape.shape, shape.fill, shape.gradient.as_ref(), shape.mask.as_ref(),
-                        BlendMode::Normal, transform,
-                    );
-                    composite_layer_effects(
-                        &mut pixels, &layer_pixels, width, height,
-                        shape.blur_radius, shape.glow_radius, shape.drop_shadow, shape.blend_mode,
-                    );
-                } else {
-                    draw_shape(
-                        &mut pixels, width, height, shape.width, shape.height,
-                        &shape.shape, shape.fill, shape.gradient.as_ref(), shape.mask.as_ref(),
-                        shape.blend_mode, transform,
-                    );
-                }
-            }
+        }
+        let (blur, glow, shadow, blend) = layer_effects(layer);
+        if blur > 0.0 || glow > 0.0 || shadow.is_some() {
+            composite_layer_effects(
+                &mut pixels, &layer_pixels, width, height, blur, glow, shadow, blend,
+            );
+        } else {
+            composite_layer(&mut pixels, &layer_pixels, width, height, blend);
         }
     }
     Ok(pixels)
+}
+
+fn layer_id(layer: &Layer) -> &str {
+    match layer {
+        Layer::Text(text) => &text.id,
+        Layer::Shape(shape) => &shape.id,
+    }
+}
+
+fn layer_is_active(layer: &Layer, time_seconds: f64) -> bool {
+    match layer {
+        Layer::Text(text) => time_seconds >= text.start_seconds && time_seconds < text.end_seconds,
+        Layer::Shape(shape) => time_seconds >= shape.start_seconds && time_seconds < shape.end_seconds,
+    }
+}
+
+fn layer_track_matte(layer: &Layer) -> Option<&TrackMatte> {
+    match layer {
+        Layer::Text(text) => text.track_matte.as_ref(),
+        Layer::Shape(shape) => shape.track_matte.as_ref(),
+    }
+}
+
+fn layer_effects(layer: &Layer) -> (f64, f64, Option<DropShadow>, BlendMode) {
+    match layer {
+        Layer::Text(text) => (text.blur_radius, text.glow_radius, text.drop_shadow, text.blend_mode),
+        Layer::Shape(shape) => (shape.blur_radius, shape.glow_radius, shape.drop_shadow, shape.blend_mode),
+    }
+}
+
+fn render_layer_pixels(
+    layer: &Layer,
+    time_seconds: f64,
+    font: &Font,
+    width: usize,
+    height: usize,
+    byte_count: usize,
+) -> Vec<u8> {
+    let mut pixels = vec![0_u8; byte_count];
+    match layer {
+        Layer::Text(text) => {
+            let transform = text.animation.evaluate_with_motion_path(
+                time_seconds, text.transform, text.motion_path.as_ref(),
+            );
+            draw_text(
+                &mut pixels, width, height, font, &text.text, text.font_size,
+                text.fill, BlendMode::Normal, text.mask.as_ref(), transform,
+            );
+        }
+        Layer::Shape(shape) => {
+            let transform = shape.animation.evaluate_with_motion_path(
+                time_seconds, shape.transform, shape.motion_path.as_ref(),
+            );
+            draw_shape(
+                &mut pixels, width, height, shape.width, shape.height, &shape.shape,
+                shape.fill, shape.gradient.as_ref(), shape.mask.as_ref(),
+                BlendMode::Normal, transform,
+            );
+        }
+    }
+    pixels
+}
+
+fn apply_track_matte(target: &mut [u8], matte: &[u8], mode: TrackMatteMode) {
+    for (target_pixel, matte_pixel) in target.chunks_exact_mut(4).zip(matte.chunks_exact(4)) {
+        let alpha = matte_pixel[3] as f64 / 255.0;
+        let luma = (0.2126 * matte_pixel[0] as f64
+            + 0.7152 * matte_pixel[1] as f64
+            + 0.0722 * matte_pixel[2] as f64) / 255.0 * alpha;
+        let factor = match mode {
+            TrackMatteMode::Alpha => alpha,
+            TrackMatteMode::AlphaInverted => 1.0 - alpha,
+            TrackMatteMode::Luma => luma,
+            TrackMatteMode::LumaInverted => 1.0 - luma,
+        };
+        target_pixel[3] = (target_pixel[3] as f64 * factor).round().clamp(0.0, 255.0) as u8;
+    }
 }
 
 /// Render a single PNG frame to the requested path.
@@ -735,6 +800,34 @@ mod tests {
         let shadow_pixels = create_drop_shadow(&source, 5, 1, shadow);
         assert_eq!(&shadow_pixels[3 * 4..3 * 4 + 4], &[255, 0, 0, 128]);
         assert_eq!(&shadow_pixels[1 * 4..1 * 4 + 4], &[0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn alpha_track_matte_multiplies_target_alpha() {
+        let mut target = vec![200_u8, 100, 50, 255];
+        let matte = vec![255_u8, 255, 255, 128];
+        apply_track_matte(&mut target, &matte, TrackMatteMode::Alpha);
+        assert_eq!(target[3], 128);
+        assert_eq!(&target[..3], &[200, 100, 50]);
+    }
+
+    #[test]
+    fn inverted_alpha_track_matte_keeps_transparent_matte_areas() {
+        let mut target = vec![200_u8, 100, 50, 255];
+        let matte = vec![255_u8, 255, 255, 0];
+        apply_track_matte(&mut target, &matte, TrackMatteMode::AlphaInverted);
+        assert_eq!(target[3], 255);
+    }
+
+    #[test]
+    fn luma_track_matte_uses_luminance_and_alpha() {
+        let mut target = vec![200_u8, 100, 50, 255];
+        let matte = vec![255_u8, 255, 255, 255];
+        apply_track_matte(&mut target, &matte, TrackMatteMode::Luma);
+        assert_eq!(target[3], 255);
+        let dark = vec![0_u8, 0, 0, 255];
+        apply_track_matte(&mut target, &dark, TrackMatteMode::Luma);
+        assert_eq!(target[3], 0);
     }
 
     #[test]
