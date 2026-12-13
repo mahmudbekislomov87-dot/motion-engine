@@ -98,6 +98,42 @@ class ProjectValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "between 0 and 1"):
             _validate_project(project)
 
+    def test_accepts_valid_alpha_mask(self):
+        project = valid_project()
+        project["composition"]["layers"][0]["mask"] = {
+            "shape": "ellipse",
+            "x": 0.0,
+            "y": 0.0,
+            "width": 60.0,
+            "height": 40.0,
+            "inverted": False,
+        }
+        _validate_project(project)
+
+    def test_rejects_invalid_alpha_mask_shape(self):
+        project = valid_project()
+        project["composition"]["layers"][0]["mask"] = {
+            "shape": "polygon",
+            "x": 0.0,
+            "y": 0.0,
+            "width": 60.0,
+            "height": 40.0,
+        }
+        with self.assertRaisesRegex(ValueError, "mask.shape"):
+            _validate_project(project)
+
+    def test_rejects_non_positive_alpha_mask_size(self):
+        project = valid_project()
+        project["composition"]["layers"][0]["mask"] = {
+            "shape": "rectangle",
+            "x": 0.0,
+            "y": 0.0,
+            "width": 0.0,
+            "height": 40.0,
+        }
+        with self.assertRaisesRegex(ValueError, "mask.width"):
+            _validate_project(project)
+
     def test_accepts_supported_blend_mode(self):
         project = valid_project()
         project["composition"]["layers"][0]["blend_mode"] = "multiply"
