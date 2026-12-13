@@ -988,6 +988,32 @@ mod tests {
     }
 
     #[test]
+    fn draws_image_pixels_with_layer_transform_and_opacity() {
+        let source = vec![255_u8, 0, 0, 255];
+        let mut target = vec![0_u8; 4];
+        draw_image(
+            &mut target,
+            1,
+            1,
+            &source,
+            1,
+            1,
+            1.0,
+            1.0,
+            Transform {
+                x: 0.5,
+                y: 0.5,
+                scale_x: 1.0,
+                scale_y: 1.0,
+                rotation_degrees: 0.0,
+                opacity: 0.5,
+            },
+            BlendMode::Normal,
+        );
+        assert_eq!(target, vec![255, 0, 0, 128]);
+    }
+
+    #[test]
     fn transformed_bounds_include_rotation() {
         let t = Transform {
             x: 50.0, y: 50.0, scale_x: 1.0, scale_y: 1.0,
