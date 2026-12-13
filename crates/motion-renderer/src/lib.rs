@@ -9,7 +9,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::Duration;
 use tempfile::TempDir;
 use thiserror::Error;
 
@@ -93,6 +95,8 @@ pub enum RenderError {
     FfmpegFailed(String),
     #[error("invalid frame rate or frame count")]
     InvalidFrameRate,
+    #[error("render cancelled by user")]
+    Cancelled,
     #[error("frame dimensions exceed the renderer safety limit")]
     FrameTooLarge,
     #[error("image asset could not be loaded: {0}")]
@@ -783,6 +787,28 @@ pub fn export_mp4_with_assets(
     options: RenderOptions,
     overwrite: bool,
 ) -> Result<(), RenderError> {
+    export_mp4_with_assets_controlled(
+        project, font_path, output_path, ffmpeg_path, asset_root, options, overwrite,
+        |_, _, _| {}, &|| false,
+    )
+}
+
+/// Export with frame/encoding progress and cooperative cancellation.
+/// Cancellation is checked between rendered frames and while FFmpeg encodes.
+pub fn export_mp4_with_assets_controlled<F>(
+    project: &Project,
+    font_path: &Path,
+    output_path: &Path,
+    ffmpeg_path: &Path,
+    asset_root: Option<&Path>,
+    options: RenderOptions,
+    overwrite: bool,
+    mut progress: F,
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<(), RenderError>
+where
+    F: FnMut(&str, u64, u64),
+{
     project.validate()?;
     if !project.composition.fps.is_finite()
         || project.composition.fps <= 0.0
@@ -807,13 +833,17 @@ pub fn export_mp4_with_assets(
     }
 
     for frame_index in 0..frame_count {
+        if is_cancelled() { return Err(RenderError::Cancelled); }
         let time = frame_index as f64 / project.composition.fps;
         let frame_path = temp_dir.path().join(format!("frame_{frame_index:06}.png"));
         let video_cache = load_video_assets(project, time, asset_root, Some(ffmpeg_path), Some(&mut media_cache))?;
         let pixels = render_frame_with_font(project, time, &font, &image_cache, &video_cache, options)?;
         write_png(&pixels, project.composition.width, project.composition.height, &frame_path)?;
+        progress("rendering", frame_index + 1, frame_count);
     }
 
+    if is_cancelled() { return Err(RenderError::Cancelled); }
+    progress("encoding", 0, frame_count);
     let input_pattern = temp_dir.path().join("frame_%06d.png");
     let mut command = Command::new(ffmpeg_path);
     command.arg(if overwrite { "-y" } else { "-n" })
@@ -837,13 +867,28 @@ pub fn export_mp4_with_assets(
         .arg("-c:v").arg("libx264")
         .arg("-pix_fmt").arg("yuv420p")
         .arg("-movflags").arg("+faststart")
-        .arg(output_path);
+        .arg(output_path)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
 
-    let result = command.output().map_err(RenderError::FfmpegStart)?;
-    if !result.status.success() {
-        let stderr = String::from_utf8_lossy(&result.stderr).trim().to_owned();
-        return Err(RenderError::FfmpegFailed(stderr));
+    let mut child = command.spawn().map_err(RenderError::FfmpegStart)?;
+    loop {
+        if is_cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = fs::remove_file(output_path);
+            return Err(RenderError::Cancelled);
+        }
+        match child.try_wait().map_err(RenderError::FfmpegStart)? {
+            Some(status) if status.success() => break,
+            Some(status) => return Err(RenderError::FfmpegFailed(format!("FFmpeg exited with {status}"))),
+            None => {
+                progress("encoding", 0, frame_count);
+                thread::sleep(Duration::from_millis(100));
+            }
+        }
     }
+    progress("completed", frame_count, frame_count);
     Ok(())
 }
 
@@ -1227,6 +1272,7 @@ fn blend_channel(mode: BlendMode, source: f64, backdrop: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::GenericImageView;
 
     #[test]
     fn split_png_frames_reads_concatenated_png_streams() {
