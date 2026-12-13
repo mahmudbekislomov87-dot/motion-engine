@@ -66,7 +66,8 @@
 - [x] Timeline layer selection, transform inspector, and keyframe editing
 - [x] Portable project media library with import and removal
 - [x] Place still images on the timeline with transform animation and preview/export
-- [ ] Add video layers with frame-accurate seeking and trim handles
+- [x] Add initial video clip layer model, source offset, playback rate, transform animation, and FFmpeg frame compositing
+- [ ] Add frame caching, frame-accurate scrubbing, and visual trim handles
 - [ ] Add audio tracks, waveform display, gain, fades, and export mixing
 - [ ] Add real-time playback and render caching
 - [ ] Add render queue progress, cancellation, and recovery
