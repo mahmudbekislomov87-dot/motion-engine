@@ -79,7 +79,7 @@ Status marks indicate code currently present in the repository; they do not impl
 - [x] Initial AI Director prompt includes composition settings, layer summaries, and selected-layer context
 - [x] Broader project-aware context: timeline ranges, animation tracks, effect stacks, asset metadata, and render-queue state (without local output paths)
 - [x] Natural-language brief to versioned structured edit-plan response (bounded first operation set)
-- [x] Provider-independent typed project command API for text/shape layer creation, transform, fill, timing, effects, blend modes, keyframes, masks, track mattes, gradients, shadows, and layer deletion; manual inspector edits and transform-keyframe creation use it
+- [x] Provider-independent typed project command API for text/shape layer creation, transform, fill, timing, effects, blend modes, keyframes, masks, track mattes, gradients, shadows, and layer deletion; manual inspector edits, text/shape sizing, and transform-keyframe creation use it
 - [x] Atomic batch command endpoint and core transaction for multi-property edits with one undoable commit
 - [x] Route the complete current AI edit-plan operation set through the same typed command API (creation, transforms, timing, fills, effects, keyframes, masks, mattes, gradients, shadows, and blend modes)
 - [ ] Add an AI-disabled integration test proving project open/edit/save/preview/render paths do not initialize or contact providers
