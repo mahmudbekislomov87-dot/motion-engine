@@ -458,9 +458,7 @@ fn apply_project_commands(project_json: String, commands_json: String) -> Result
     if commands.is_empty() || commands.len() > 100 {
         return Err("A command batch must contain between 1 and 100 commands.".into());
     }
-    for command in &commands {
-        command.apply(&mut project)?;
-    }
+    ProjectCommand::apply_batch(&mut project, &commands)?;
     serde_json::to_string_pretty(&project)
         .map_err(|error| format!("Could not serialize edited project: {error}"))
 }
