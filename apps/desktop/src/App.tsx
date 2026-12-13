@@ -197,7 +197,7 @@ function App() {
       projectPath: projectPath ?? "", ffmpegPath,
     });
     frameCache.current.set(cacheKey, image);
-    while (frameCache.current.size > 120) {
+    while (frameCache.current.size > 24) {
       const oldest = frameCache.current.keys().next().value;
       if (oldest === undefined) break;
       frameCache.current.delete(oldest);
