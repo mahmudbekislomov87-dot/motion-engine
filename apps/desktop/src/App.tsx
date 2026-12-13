@@ -352,6 +352,20 @@ function App() {
     }
   };
 
+  const applyProjectCommands = async (commands: Record<string, unknown>[]) => {
+    try {
+      const next = await invoke<string>("apply_project_commands", {
+        projectJson,
+        commandsJson: JSON.stringify(commands),
+      });
+      commitProject(next);
+      return true;
+    } catch (error) {
+      setProjectMessage(`Edit command batch failed: ${String(error)}`);
+      return false;
+    }
+  };
+
   const undoProject = () => {
     if (!undoStack.length) return;
     const previous = undoStack[undoStack.length - 1];
@@ -810,23 +824,22 @@ function App() {
   };
 
   const addTransformKeyframes = () => {
-    if (selectedIndex < 0 || !selectedProjectLayer || selectedProjectLayer.kind === "audio") return;
-    const next = JSON.parse(projectJson) as typeof initialProject;
-    const layer = next.composition.layers[selectedIndex];
-    if (!layer.transform) return;
-    const animation = (layer.animation ?? {}) as Record<string, { keyframes?: Array<{ time_seconds: number; value: number; easing: string }> }>;
-    for (const field of ["x", "y", "scale_x", "scale_y", "rotation_degrees", "opacity"] as TransformKey[]) {
-      const frames = animation[field]?.keyframes ?? [];
-      const frame = { time_seconds: previewTime, value: Number(layer.transform[field] ?? 0), easing: "linear" };
-      const existing = frames.findIndex((item) => Math.abs(item.time_seconds - previewTime) < 1e-6);
-      if (existing >= 0) frames[existing] = frame;
-      else frames.push(frame);
-      frames.sort((a, b) => a.time_seconds - b.time_seconds);
-      animation[field] = { keyframes: frames };
-    }
-    layer.animation = animation;
-    commitProject(JSON.stringify(next));
-    setProjectMessage("Transform keyframes added");
+    if (selectedIndex < 0 || !selectedProjectLayer || selectedProjectLayer.kind === "audio" || !selectedProjectLayer.transform) return;
+    const layerId = String(selectedProjectLayer.id);
+    const commands = (["x", "y", "scale_x", "scale_y", "rotation_degrees", "opacity"] as TransformKey[])
+      .map((property) => ({
+        command: "upsert_keyframe",
+        layer_id: layerId,
+        property,
+        keyframe: {
+          time_seconds: previewTime,
+          value: Number(selectedProjectLayer.transform?.[property] ?? 0),
+          easing: "linear",
+        },
+      }));
+    void applyProjectCommands(commands).then((applied) => {
+      if (applied) setProjectMessage("Transform keyframes added");
+    });
   };
 
   const updateKeyframeValue = (property: TransformKey, time: number, value: number) => {
