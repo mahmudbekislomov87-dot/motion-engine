@@ -319,7 +319,28 @@ function App() {
             <div className="timeline-body">
               <div className="layer-list">{layers.map((layer) => <button key={layer.id} type="button" onClick={() => setSelectedLayer(layer.id)} className={selectedLayer === layer.id ? "layer-row selected" : "layer-row"}><span className="layer-color" style={{ background: layer.color }} /><span>{layer.name}</span><small>{layer.kind}</small></button>)}</div>
               <div className="track-area" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); setPreviewTime(Math.max(0, Math.min(duration, ((event.clientX - rect.left) / rect.width) * duration))); }} role="presentation">
-                {layers.map((layer) => <div className="track-row" key={layer.id}><div className="clip" style={{ left: "0%", width: "100%", background: layer.color + "33", borderColor: layer.color }} /></div>)}
+                {layers.map((layer, index) => {
+                  const projectLayer = document.composition.layers[index];
+                  const animation = projectLayer?.animation ?? {};
+                  const keyframeTimes = [...new Set(
+                    Object.values(animation as Record<string, { keyframes?: Array<{ time_seconds: number }> }>)
+                      .flatMap((track) => track?.keyframes ?? [])
+                      .map((frame) => Number(frame.time_seconds))
+                      .filter((time) => Number.isFinite(time) && time >= 0 && time <= duration)
+                  )].sort((left, right) => left - right);
+                  return <div className="track-row" key={layer.id}>
+                    <div className="clip" style={{ left: "0%", width: "100%", background: layer.color + "33", borderColor: layer.color }} />
+                    {keyframeTimes.map((time) => <button
+                      key={time}
+                      type="button"
+                      className="keyframe-marker"
+                      style={{ left: `${duration ? (time / duration) * 100 : 0}%` }}
+                      title={`Go to keyframe at ${time.toFixed(2)}s`}
+                      aria-label={`Go to keyframe at ${time.toFixed(2)} seconds`}
+                      onClick={(event) => { event.stopPropagation(); setPreviewTime(time); }}
+                    />)}
+                  </div>;
+                })}
                 <div className="playhead" style={{ left: `${duration ? (previewTime / duration) * 100 : 0}%` }} />
               </div>
             </div>
