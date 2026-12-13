@@ -420,4 +420,39 @@ mod tests {
         assert_eq!(project, original);
     }
 
+
+    #[test]
+    fn applies_shape_gradient_command() {
+        let mut project = project();
+        project.composition.layers.push(Layer::Shape(crate::ShapeLayer {
+            id: "background".into(),
+            shape: crate::ShapeKind::Rectangle,
+            width: 640.0,
+            height: 360.0,
+            fill: Color::default(),
+            gradient: None,
+            start_seconds: 0.0,
+            end_seconds: 5.0,
+            transform: Transform::default(),
+            animation: TransformAnimation::default(),
+            blend_mode: BlendMode::Normal,
+            motion_path: None,
+            mask: None,
+            blur_radius: 0.0,
+            glow_radius: 0.0,
+            drop_shadow: None,
+            track_matte: None,
+        }));
+        let gradient = LinearGradient {
+            start: Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 },
+            end: Color { r: 0.0, g: 0.0, b: 1.0, a: 1.0 },
+            angle_degrees: 45.0,
+        };
+        ProjectCommand::SetGradient {
+            layer_id: "background".into(), gradient: Some(gradient),
+        }.apply(&mut project).unwrap();
+        let Layer::Shape(layer) = &project.composition.layers[1] else { panic!("expected shape layer") };
+        assert_eq!(layer.gradient, Some(gradient));
+    }
+
 }
