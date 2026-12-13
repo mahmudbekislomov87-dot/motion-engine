@@ -266,7 +266,7 @@ fn engine_status() -> serde_json::Value {
             "audio clips with trim, source offset, playback speed, volume, fades and FFmpeg mixing",
             "audio waveform analysis with FFmpeg",
             "PNG composition frame preview",
-            "FFmpeg-backed MP4 export"
+            "FFmpeg-backed MP4 export with frame progress and cooperative cancellation"
         ],
         "limitations": [
             "3D rendering is not implemented",
