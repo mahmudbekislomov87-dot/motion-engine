@@ -80,7 +80,7 @@ Status marks indicate code currently present in the repository; they do not impl
 - [x] Broader project-aware context: timeline ranges, animation tracks, effect stacks, asset metadata, and render-queue state (without local output paths)
 - [x] Natural-language brief to versioned structured edit-plan response (bounded first operation set)
 - [ ] Typed engine command layer shared by AI and manual operations
-- [x] Validate AI edit plans (text/shape creation, text/timing/fill edits, blur/glow, transforms, keyframes) against project schema and render a proposed frame before applying
+- [x] Validate AI edit plans (text/shape creation, timing, fill, blur/glow, transforms, keyframes, geometric alpha masks, track mattes, and blend modes) against project schema and render a proposed frame before applying
 - [x] Review/apply/reject bounded AI edit plans; applied changes enter project undo history
 - [ ] Refine an existing plan conversationally and compare successive revisions
 - [x] Undoable AI plan application with a human-readable change summary
