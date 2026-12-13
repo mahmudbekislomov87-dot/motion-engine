@@ -830,6 +830,41 @@ mod tests {
     }
 
     #[test]
+    fn accepts_project_with_relative_image_layer() {
+        let mut project = sample_project();
+        project.composition.layers.push(Layer::Image(ImageLayer {
+            id: "photo-1".into(),
+            source: "Demo.assets/photo.png".into(),
+            width: 640.0,
+            height: 360.0,
+            start_seconds: 0.0,
+            end_seconds: 5.0,
+            transform: Transform::default(),
+            animation: TransformAnimation::default(),
+            blend_mode: BlendMode::Normal,
+        }));
+        assert_eq!(project.validate(), Ok(()));
+    }
+
+    #[test]
+    fn rejects_image_layer_path_traversal() {
+        let mut project = sample_project();
+        project.composition.layers.push(Layer::Image(ImageLayer {
+            id: "photo-unsafe".into(),
+            source: "../outside.png".into(),
+            width: 640.0,
+            height: 360.0,
+            start_seconds: 0.0,
+            end_seconds: 5.0,
+            transform: Transform::default(),
+            animation: TransformAnimation::default(),
+            blend_mode: BlendMode::Normal,
+        }));
+        assert_eq!(project.validate(), Err(ProjectError::InvalidImageSource));
+    }
+
+
+    #[test]
     fn validates_drop_shadow_parameters() {
         let mut project = sample_project();
         if let Layer::Text(layer) = &mut project.composition.layers[0] {
