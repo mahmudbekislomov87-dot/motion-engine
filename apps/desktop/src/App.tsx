@@ -184,6 +184,26 @@ function App() {
     setLayers((current) => current.map((layer) => layer.id === selectedLayer ? { ...layer, name: value || "Text layer" } : layer));
   };
 
+  const updateSelectedDimension = (field: "width" | "height" | "font_size", value: number) => {
+    if (!Number.isFinite(value) || value <= 0 || selectedIndex < 0) return;
+    const next = JSON.parse(projectJson) as typeof initialProject;
+    next.composition.layers[selectedIndex][field] = value;
+    commitProject(JSON.stringify(next));
+  };
+
+  const updateSelectedColor = (hex: string) => {
+    if (selectedIndex < 0 || !/^#[0-9a-fA-F]{6}$/.test(hex)) return;
+    const next = JSON.parse(projectJson) as typeof initialProject;
+    const previous = next.composition.layers[selectedIndex].fill ?? { a: 1 };
+    next.composition.layers[selectedIndex].fill = {
+      r: parseInt(hex.slice(1, 3), 16) / 255,
+      g: parseInt(hex.slice(3, 5), 16) / 255,
+      b: parseInt(hex.slice(5, 7), 16) / 255,
+      a: Number(previous.a ?? 1),
+    };
+    commitProject(JSON.stringify(next));
+  };
+
   const updateSelectedEffect = (field: "blur_radius" | "glow_radius", value: number) => {
     if (!Number.isFinite(value) || selectedIndex < 0) return;
     const next = JSON.parse(projectJson) as typeof initialProject;
@@ -312,7 +332,7 @@ function App() {
             {selectedProjectLayer && <>
               <div className="section-heading">LAYER</div>
               <input aria-label="Layer text" value={selectedProjectLayer.kind === "text" ? String(selectedProjectLayer.text ?? "") : (layers.find((layer) => layer.id === selectedLayer)?.name ?? "Shape layer")} onChange={(event) => updateSelectedText(event.target.value)} disabled={selectedProjectLayer.kind !== "text"} />
-              <div className="layer-edit-actions"><button type="button" onClick={addTransformKeyframes}>＋ Add keyframes at {previewTime.toFixed(2)}s</button><button type="button" onClick={deleteSelectedLayer}>Delete layer</button></div>
+              <div className="layer-edit-actions"><button type="button" onClick={addTransformKeyframes}>＋ Add keyframes at {previewTime.toFixed(2)}s</button><button type="button" onClick={deleteSelectedLayer}>Delete layer</button></div><div className="property-grid">{selectedProjectLayer.kind === "text" ? <label>Font size<input type="number" min="1" max="1000" value={Number(selectedProjectLayer.font_size ?? 72)} onChange={(event) => updateSelectedDimension("font_size", Number(event.target.value))} /></label> : <><label>Width<input type="number" min="1" value={Number(selectedProjectLayer.width ?? 320)} onChange={(event) => updateSelectedDimension("width", Number(event.target.value))} /></label><label>Height<input type="number" min="1" value={Number(selectedProjectLayer.height ?? 180)} onChange={(event) => updateSelectedDimension("height", Number(event.target.value))} /></label></>}<label>Fill color<input aria-label="Layer fill color" type="color" value={`#${["r", "g", "b"].map((key) => Math.round(Math.min(1, Math.max(0, Number(selectedProjectLayer.fill?.[key] ?? 1))) * 255).toString(16).padStart(2, "0")).join("")}`} onChange={(event) => updateSelectedColor(event.target.value)} /></label></div>
             </>}
             <div className="section-heading">TRANSFORM</div>
             <div className="property-grid">
