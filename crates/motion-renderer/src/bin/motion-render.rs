@@ -90,7 +90,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             &font_path,
             &output_path,
             Some(asset_root),
-            ffmpeg_path.as_deref(),
+            Some(&ffmpeg_path),
             RenderOptions::default(),
         )?;
         println!("Preview frame written to {}", output_path.display());
