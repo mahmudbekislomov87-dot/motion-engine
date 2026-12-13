@@ -1134,6 +1134,30 @@ mod tests {
     }
 
     #[test]
+    fn cache_replacement_updates_memory_accounting() {
+        let mut cache = VideoFrameCache::default();
+        cache.insert("same".into(), DecodedImage {
+            width: 1, height: 1, rgba: vec![1, 2, 3, 4],
+        });
+        cache.insert("same".into(), DecodedImage {
+            width: 1, height: 1, rgba: vec![5, 6, 7, 8, 9, 10, 11, 12],
+        });
+        assert_eq!(cache.entries.len(), 1);
+        assert_eq!(cache.total_bytes, 8);
+        assert_eq!(cache.get("same").unwrap().rgba, vec![5, 6, 7, 8, 9, 10, 11, 12]);
+    }
+
+    #[test]
+    fn cache_rejects_a_single_entry_larger_than_memory_budget() {
+        let mut cache = VideoFrameCache::default();
+        cache.insert("oversized".into(), DecodedImage {
+            width: 1, height: 1, rgba: vec![0; VideoFrameCache::MAX_BYTES + 1],
+        });
+        assert!(cache.entries.is_empty());
+        assert_eq!(cache.total_bytes, 0);
+    }
+
+    #[test]
     fn draws_a_rectangle_into_the_frame_buffer() {
         let mut pixels = vec![0_u8; 10 * 10 * 4];
         draw_shape(
