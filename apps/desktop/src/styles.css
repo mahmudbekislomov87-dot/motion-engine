@@ -98,3 +98,6 @@
 .media-item{position:relative;padding-right:32px}
 .media-remove{position:absolute;right:7px;top:50%;transform:translateY(-50%);width:22px;height:22px;border:1px solid #49343b;border-radius:5px;background:#2a2026;color:#f29aa7;font-size:16px;line-height:1}
 .media-remove:hover{background:#452832}
+
+.composition-grid{margin:12px 0 22px}
+.composition-layer-heading{margin-top:5px}
