@@ -1,0 +1,349 @@
+//! Initial CPU renderer for Motion Engine.
+//!
+//! This is a deterministic prototype renderer for basic 2D layers. It is not
+//! yet a GPU renderer or a full professional compositing pipeline.
+
+use fontdue::{Font, FontSettings};
+use motion_core::{Color, Layer, Project, ShapeKind, Transform};
+use std::fs::{self, File};
+use std::io::BufWriter;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use tempfile::TempDir;
+use thiserror::Error;
+
+#[derive(Debug, Clone, Copy)]
+pub struct RenderOptions {
+    pub background: Color,
+}
+
+impl Default for RenderOptions {
+    fn default() -> Self {
+        Self {
+            background: Color { r: 0.035, g: 0.035, b: 0.045, a: 1.0 },
+        }
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum RenderError {
+    #[error("project validation failed: {0}")]
+    InvalidProject(#[from] motion_core::ProjectError),
+    #[error("could not read font file: {0}")]
+    FontIo(#[from] std::io::Error),
+    #[error("font file could not be parsed")]
+    InvalidFont,
+    #[error("PNG encoding failed: {0}")]
+    Png(#[from] png::EncodingError),
+    #[error("output already exists: {0}")]
+    OutputExists(PathBuf),
+    #[error("FFmpeg could not be started: {0}")]
+    FfmpegStart(std::io::Error),
+    #[error("FFmpeg failed: {0}")]
+    FfmpegFailed(String),
+    #[error("invalid frame rate or frame count")]
+    InvalidFrameRate,
+}
+
+/// Render one composition frame to RGBA8 pixels. The returned buffer is
+/// row-major and contains width * height * 4 bytes.
+pub fn render_frame(
+    project: &Project,
+    time_seconds: f64,
+    font_path: &Path,
+    options: RenderOptions,
+) -> Result<Vec<u8>, RenderError> {
+    project.validate()?;
+    if !time_seconds.is_finite() {
+        return Err(RenderError::InvalidFrameRate);
+    }
+
+    let font_bytes = fs::read(font_path)?;
+    let font = Font::from_bytes(font_bytes, FontSettings::default())
+        .map_err(|_| RenderError::InvalidFont)?;
+
+    let width = project.composition.width as usize;
+    let height = project.composition.height as usize;
+    let mut pixels = vec![0_u8; width * height * 4];
+    let bg = color_to_u8(options.background);
+    for pixel in pixels.chunks_exact_mut(4) {
+        pixel.copy_from_slice(&bg);
+    }
+
+    for layer in &project.composition.layers {
+        match layer {
+            Layer::Text(text) => {
+                if time_seconds < text.start_seconds || time_seconds >= text.end_seconds {
+                    continue;
+                }
+                let transform = text.animation.evaluate(time_seconds, text.transform);
+                draw_text(
+                    &mut pixels, width, height, &font, &text.text,
+                    text.font_size, text.fill, transform,
+                );
+            }
+            Layer::Shape(shape) => {
+                if time_seconds < shape.start_seconds || time_seconds >= shape.end_seconds {
+                    continue;
+                }
+                let transform = shape.animation.evaluate(time_seconds, shape.transform);
+                draw_shape(
+                    &mut pixels, width, height, shape.width, shape.height,
+                    &shape.shape, shape.fill, transform,
+                );
+            }
+        }
+    }
+    Ok(pixels)
+}
+
+/// Render a single PNG frame to the requested path.
+pub fn render_png(
+    project: &Project,
+    time_seconds: f64,
+    font_path: &Path,
+    output_path: &Path,
+    options: RenderOptions,
+) -> Result<(), RenderError> {
+    let pixels = render_frame(project, time_seconds, font_path, options)?;
+    let file = File::create(output_path)?;
+    let writer = BufWriter::new(file);
+    let mut encoder = png::Encoder::new(
+        writer,
+        project.composition.width,
+        project.composition.height,
+    );
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut png_writer = encoder.write_header()?;
+    png_writer.write_image_data(&pixels)?;
+    Ok(())
+}
+
+/// Render a composition to MP4 using a local FFmpeg executable. No shell is
+/// involved; arguments are passed directly to the process.
+pub fn export_mp4(
+    project: &Project,
+    font_path: &Path,
+    output_path: &Path,
+    ffmpeg_path: &Path,
+    options: RenderOptions,
+    overwrite: bool,
+) -> Result<(), RenderError> {
+    project.validate()?;
+    if !project.composition.fps.is_finite()
+        || project.composition.fps <= 0.0
+        || !project.composition.duration_seconds.is_finite()
+        || project.composition.duration_seconds <= 0.0
+    {
+        return Err(RenderError::InvalidFrameRate);
+    }
+    if output_path.exists() && !overwrite {
+        return Err(RenderError::OutputExists(output_path.to_path_buf()));
+    }
+
+    let temp_dir = TempDir::new()?;
+    let frame_count = (project.composition.duration_seconds * project.composition.fps).ceil()
+        as u64;
+    if frame_count == 0 {
+        return Err(RenderError::InvalidFrameRate);
+    }
+
+    for frame_index in 0..frame_count {
+        let time = frame_index as f64 / project.composition.fps;
+        let frame_path = temp_dir.path().join(format!("frame_{frame_index:06}.png"));
+        render_png(project, time, font_path, &frame_path, options)?;
+    }
+
+    let input_pattern = temp_dir.path().join("frame_%06d.png");
+    let mut command = Command::new(ffmpeg_path);
+    command.arg(if overwrite { "-y" } else { "-n" })
+        .arg("-hide_banner")
+        .arg("-loglevel").arg("error")
+        .arg("-framerate").arg(format!("{}", project.composition.fps))
+        .arg("-i").arg(input_pattern)
+        .arg("-frames:v").arg(frame_count.to_string())
+        .arg("-c:v").arg("libx264")
+        .arg("-pix_fmt").arg("yuv420p")
+        .arg("-movflags").arg("+faststart")
+        .arg(output_path);
+
+    let result = command.output().map_err(RenderError::FfmpegStart)?;
+    if !result.status.success() {
+        let stderr = String::from_utf8_lossy(&result.stderr).trim().to_owned();
+        return Err(RenderError::FfmpegFailed(stderr));
+    }
+    Ok(())
+}
+
+fn draw_shape(
+    pixels: &mut [u8],
+    width: usize,
+    height: usize,
+    shape_width: f64,
+    shape_height: f64,
+    kind: &ShapeKind,
+    color: Color,
+    transform: Transform,
+) {
+    if transform.opacity <= 0.0 || transform.scale_x == 0.0 || transform.scale_y == 0.0 {
+        return;
+    }
+    let bounds = transformed_bounds(
+        transform, shape_width * transform.scale_x.abs() / 2.0,
+        shape_height * transform.scale_y.abs() / 2.0,
+    );
+    let (sin, cos) = transform.rotation_degrees.to_radians().sin_cos();
+    let min_x = bounds.0.floor().max(0.0) as usize;
+    let min_y = bounds.1.floor().max(0.0) as usize;
+    let max_x = bounds.2.ceil().min(width as f64) as usize;
+    let max_y = bounds.3.ceil().min(height as f64) as usize;
+    let half_w = shape_width / 2.0;
+    let half_h = shape_height / 2.0;
+
+    for y in min_y..max_y {
+        for x in min_x..max_x {
+            let dx = x as f64 + 0.5 - transform.x;
+            let dy = y as f64 + 0.5 - transform.y;
+            let local_x = (dx * cos + dy * sin) / transform.scale_x;
+            let local_y = (-dx * sin + dy * cos) / transform.scale_y;
+            let inside = match kind {
+                ShapeKind::Rectangle => local_x.abs() <= half_w && local_y.abs() <= half_h,
+                ShapeKind::Ellipse => {
+                    (local_x / half_w).powi(2) + (local_y / half_h).powi(2) <= 1.0
+                }
+            };
+            if inside {
+                blend_pixel(
+                    pixels, width, x, y, color,
+                    transform.opacity,
+                );
+            }
+        }
+    }
+}
+
+fn draw_text(
+    pixels: &mut [u8],
+    width: usize,
+    height: usize,
+    font: &Font,
+    text: &str,
+    font_size: f64,
+    color: Color,
+    transform: Transform,
+) {
+    if transform.opacity <= 0.0 || transform.scale_x == 0.0
+        || transform.scale_y == 0.0 || !font_size.is_finite() || font_size <= 0.0
+    {
+        return;
+    }
+    let (sin, cos) = transform.rotation_degrees.to_radians().sin_cos();
+    let mut cursor_x = 0.0_f64;
+    let mut baseline_y = 0.0_f64;
+    let line_height = font_size * 1.2;
+
+    for character in text.chars() {
+        if character == '\n' {
+            cursor_x = 0.0;
+            baseline_y += line_height;
+            continue;
+        }
+        let (metrics, bitmap) = font.rasterize(character, font_size as f32);
+        let origin_x = cursor_x + metrics.xmin as f64;
+        let origin_y = baseline_y - metrics.ymin as f64 - metrics.height as f64;
+        for glyph_y in 0..metrics.height {
+            for glyph_x in 0..metrics.width {
+                let coverage = bitmap[glyph_y * metrics.width + glyph_x] as f64 / 255.0;
+                if coverage <= 0.0 {
+                    continue;
+                }
+                let local_x = (origin_x + glyph_x as f64) * transform.scale_x;
+                let local_y = (origin_y + glyph_y as f64) * transform.scale_y;
+                let screen_x = transform.x + local_x * cos - local_y * sin;
+                let screen_y = transform.y + local_x * sin + local_y * cos;
+                let px = screen_x.floor() as isize;
+                let py = screen_y.floor() as isize;
+                if px >= 0 && py >= 0 && (px as usize) < width && (py as usize) < height {
+                    blend_pixel(
+                        pixels, width, px as usize, py as usize,
+                        color, transform.opacity * coverage,
+                    );
+                }
+            }
+        }
+        cursor_x += metrics.advance_width as f64;
+    }
+}
+
+fn transformed_bounds(transform: Transform, half_w: f64, half_h: f64) -> (f64, f64, f64, f64) {
+    let (sin, cos) = transform.rotation_degrees.to_radians().sin_cos();
+    let extent_x = cos.abs() * half_w + sin.abs() * half_h;
+    let extent_y = sin.abs() * half_w + cos.abs() * half_h;
+    (
+        transform.x - extent_x,
+        transform.y - extent_y,
+        transform.x + extent_x,
+        transform.y + extent_y,
+    )
+}
+
+fn color_to_u8(color: Color) -> [u8; 4] {
+    [
+        (color.r.clamp(0.0, 1.0) * 255.0).round() as u8,
+        (color.g.clamp(0.0, 1.0) * 255.0).round() as u8,
+        (color.b.clamp(0.0, 1.0) * 255.0).round() as u8,
+        (color.a.clamp(0.0, 1.0) * 255.0).round() as u8,
+    ]
+}
+
+fn blend_pixel(
+    pixels: &mut [u8],
+    width: usize,
+    x: usize,
+    y: usize,
+    color: Color,
+    coverage: f64,
+) {
+    let index = (y * width + x) * 4;
+    let src = color_to_u8(color);
+    let src_alpha = (src[3] as f64 / 255.0 * coverage).clamp(0.0, 1.0);
+    let dst_alpha = pixels[index + 3] as f64 / 255.0;
+    let out_alpha = src_alpha + dst_alpha * (1.0 - src_alpha);
+    if out_alpha <= 0.0 {
+        return;
+    }
+    for channel in 0..3 {
+        let src_channel = src[channel] as f64 / 255.0;
+        let dst_channel = pixels[index + channel] as f64 / 255.0;
+        let out = (src_channel * src_alpha
+            + dst_channel * dst_alpha * (1.0 - src_alpha)) / out_alpha;
+        pixels[index + channel] = (out * 255.0).round() as u8;
+    }
+    pixels[index + 3] = (out_alpha * 255.0).round() as u8;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn background_color_is_written_to_every_pixel() {
+        let color = Color { r: 0.2, g: 0.4, b: 0.6, a: 1.0 };
+        let rgba = color_to_u8(color);
+        assert_eq!(rgba, [51, 102, 153, 255]);
+    }
+
+    #[test]
+    fn transformed_bounds_include_rotation() {
+        let t = Transform {
+            x: 50.0, y: 50.0, scale_x: 1.0, scale_y: 1.0,
+            rotation_degrees: 90.0, opacity: 1.0,
+        };
+        let (left, top, right, bottom) = transformed_bounds(t, 10.0, 20.0);
+        assert!((left - 30.0).abs() < 1e-9);
+        assert!((right - 70.0).abs() < 1e-9);
+        assert!((top - 40.0).abs() < 1e-9);
+        assert!((bottom - 60.0).abs() < 1e-9);
+    }
+}
