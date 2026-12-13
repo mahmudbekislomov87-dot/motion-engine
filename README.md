@@ -1,34 +1,37 @@
 # Motion Engine
 
-**Motion Engine is an approachable, AI-assisted motion-design studio.** It is designed for people who want to create polished animation and video without first learning a complex professional editor—while still offering deeper controls when they are needed.
+**Motion Engine is a professional motion-design studio with deeply integrated AI assistance.**
 
-It is **not an After Effects clone**. The product goal is to make motion design feel obvious: start from what you want to create, get a strong editable result, and reveal technical complexity only when it becomes useful.
+Our goal is to build a powerful creative application for 2D/3D motion graphics, animation, VFX, compositing, and video production. It is not an After Effects screen-for-screen clone. We want professional creative capability to be substantially easier to use because AI can understand a creator's intent and operate the real tools—while full manual control remains available.
 
 ## Product promise
 
-A first-time user should be able to describe or choose a goal, create a polished result, understand how to refine it, and export it without studying a professional editing workflow first.
+Use the same professional studio in two complementary ways:
+- **Direct control:** work with the timeline, layers, keyframes, effects, masks, compositing, cameras, materials, and render settings yourself.
+- **AI Director:** describe the result you want in natural language; AI plans and performs validated edits using the same engine and project structure.
 
-Experienced creators should still have access to precise timeline, layer, keyframe, effects, compositing, and rendering controls.
+Move between AI-assisted and manual work at any time. AI-created elements remain editable in the project; users can inspect, refine, approve, reject, and undo changes.
 
 Read the full [Product Vision](docs/PRODUCT_VISION.md) and [Roadmap](docs/ROADMAP.md).
 
-## Experience model
+## Product principles
 
-- **Create mode (default):** goal-based workflows, templates, plain-language instructions, visual controls, sensible defaults, and contextual help.
-- **Studio mode:** detailed timeline, layers, keyframes, effects, masks, compositing, and precise properties.
-- Both modes operate on the **same editable project**. Switching modes must never flatten or discard work.
-- AI is optional. Manual editing, project saving, and local rendering must remain useful without an AI account or cloud server.
-- AI proposes changes; users review, apply, refine, or reject them. Applied changes remain editable and undoable.
-
-The interface follows progressive disclosure: common actions stay visible, while genuinely specialist controls remain easy to discover when needed. Complexity is deferred, not removed.
+- Professional depth is a core requirement; this is not a deliberately limited beginner editor.
+- AI makes complex workflows easier; it does not remove advanced controls.
+- AI and manual operations use the same project model and typed engine commands.
+- AI is optional: projects can be opened, edited, saved, and rendered locally without an AI provider.
+- Provider choice, routing, permissions, usage limits, and spending caps belong to the user.
+- No silent switch to a paid provider and no unexpected paid requests.
+- AI output must be editable project data, not only flattened video.
+- MCP is an optional external-agent integration, not the main end-user application.
 
 ## Architecture
 
-- **Rust Core** — portable scene data, layers, animation, validation, and command model.
-- **Renderer** — CPU-first rendering and FFmpeg-backed media/export pipeline, with room for a future GPU backend.
+- **Rust Core** — portable scene/project data, animation, validation, and typed operations.
+- **Renderer** — current CPU-first rendering and FFmpeg-backed media/export pipeline; future GPU backend planned.
 - **Desktop Studio** — Tauri 2 + React/TypeScript application.
-- **AI Provider adapters** — planned provider-independent integrations with explicit permissions, limits, and spending controls.
-- **Python MCP Server** — optional integration for Claude and other MCP-compatible agents; not required for normal app use.
+- **AI Director and provider adapters** — planned project-aware assistant with multiple configurable AI providers, explicit permissions, and spending controls.
+- **Python MCP Server** — optional integration for Claude and other MCP-compatible agents.
 - **Python SDK / REST API** — planned developer interfaces.
 - **Media integrations** — FFmpeg for media I/O and optional Blender workflows, respecting their respective licenses.
 
@@ -51,7 +54,7 @@ The repository currently contains an early engine and desktop-editor foundation:
 - Draft, Standard, High, and Maximum H.264 export quality presets
 - Rust and Python CI workflows
 
-These are implementation foundations, not a claim of complete professional-editor parity. The renderer is still CPU-first. Persistent video decoder sessions, frame-accurate scrubbing, real-time audio preview, waveform caching, GPU acceleration, advanced typography, 3D, motion blur, particles, and a full production VFX pipeline remain incomplete.
+These are foundations, not complete professional-editor parity. The renderer is CPU-first. Persistent video decoder sessions, frame-accurate scrubbing, real-time audio preview, waveform caching, GPU acceleration, advanced typography, 3D, motion blur, particles, and a full production VFX pipeline remain incomplete.
 
 ## Desktop Studio status
 
@@ -62,8 +65,8 @@ Important limitations:
 - Audio is mixed into MP4 export but is not played in the preview.
 - Video preview/export uses local FFmpeg; some workflows ask the user to select its executable.
 - Rendering text requires a font file.
-- The AI provider manager and AI edit-plan/apply workflow are not implemented yet.
-- The current interface is an early Studio-oriented foundation; the planned Create mode and shared Create/Studio experience still need to be built and usability-tested.
+- The AI provider manager and project-aware AI Director workflow are not implemented yet.
+- 3D, GPU acceleration, advanced tracking, and a full production VFX pipeline remain planned.
 - CI and manual Windows end-to-end testing must be checked before calling the desktop app release-ready.
 
 ## Local development
