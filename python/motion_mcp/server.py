@@ -132,6 +132,10 @@ def _validate_project(project: Any) -> None:
         if blend_mode not in BLEND_MODES:
             raise ValueError(f"{prefix}.blend_mode must be one of: {', '.join(sorted(BLEND_MODES))}.")
 
+        blur_radius = _finite_number(layer.get("blur_radius", 0.0), f"{prefix}.blur_radius")
+        if not 0.0 <= blur_radius <= 64.0:
+            raise ValueError(f"{prefix}.blur_radius must be between 0 and 64 pixels.")
+
         mask = layer.get("mask")
         if mask is not None:
             if not isinstance(mask, dict):
@@ -322,6 +326,7 @@ def engine_capabilities() -> dict[str, list[str]]:
             "set and clear cubic Bezier motion paths",
             "set normal, multiply, screen, add, and overlay layer blending",
             "set and clear rectangle or ellipse alpha masks on layers",
+            "set per-layer Gaussian blur radius",
             "apply and clear linear gradients on shape layers",
             "set and replace transform-channel keyframes",
             "update static layer transforms",
@@ -340,7 +345,7 @@ def engine_capabilities() -> dict[str, list[str]]:
             "interactive timeline preview",
             "reorder layers",
             "3D scenes and cameras",
-            "track mattes, feathered masks, and advanced compositing",
+            "track mattes, feathered masks, glow, and advanced compositing",
             "audio tracks and audio mixing",
             "GPU rendering",
         ],
@@ -518,6 +523,32 @@ def set_blend_mode(
     layer["blend_mode"] = blend_mode
     _write_project(path, project)
     return {"status": "success", "layer_id": layer_id, "blend_mode": blend_mode}
+
+
+@mcp.tool()
+def set_gaussian_blur(
+    project_path: str,
+    layer_id: str,
+    radius: float,
+) -> dict[str, Any]:
+    """Set a layer's Gaussian blur sigma in pixels; use 0 to disable blur."""
+    numeric_radius = _finite_number(radius, "radius")
+    if not 0.0 <= numeric_radius <= 64.0:
+        raise ValueError("radius must be between 0 and 64 pixels.")
+    path, project = _read_project(project_path)
+    layer = next(
+        (item for item in project["composition"]["layers"] if item["id"] == layer_id),
+        None,
+    )
+    if layer is None:
+        raise ValueError(f"Layer not found: {layer_id}")
+    layer["blur_radius"] = numeric_radius
+    _write_project(path, project)
+    return {
+        "status": "success",
+        "layer_id": layer_id,
+        "blur_radius": numeric_radius,
+    }
 
 
 @mcp.tool()
