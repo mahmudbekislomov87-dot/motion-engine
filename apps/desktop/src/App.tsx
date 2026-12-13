@@ -737,17 +737,28 @@ function App() {
 
   const updateSelectedTiming = (field: "start_seconds" | "end_seconds", value: number) => {
     if (!Number.isFinite(value) || selectedIndex < 0) return;
-    const next = JSON.parse(projectJson) as typeof initialProject;
-    const layer = next.composition.layers[selectedIndex];
-    if (field === "start_seconds") {
-      layer.start_seconds = Math.max(0, Math.min(layer.end_seconds - 0.01, value));
-    } else {
-      layer.end_seconds = Math.min(next.composition.duration_seconds, Math.max(layer.start_seconds + 0.01, value));
+    const layer = selectedProjectLayer;
+    if (!layer) return;
+    const start = field === "start_seconds"
+      ? Math.max(0, Math.min(layer.end_seconds - 0.01, value))
+      : layer.start_seconds;
+    const end = field === "end_seconds"
+      ? Math.min(composition.duration_seconds, Math.max(layer.start_seconds + 0.01, value))
+      : layer.end_seconds;
+    if (layer.kind !== "audio") {
+      void applyProjectCommand({
+        command: "set_timing", layer_id: String(layer.id), start_seconds: start, end_seconds: end,
+      }).then((applied) => { if (applied) setProjectMessage("Layer timing updated"); });
+      return;
     }
-    if (layer.kind === "audio") {
-      const clipDuration = layer.end_seconds - layer.start_seconds;
-      layer.fade_in_seconds = Math.min(Number(layer.fade_in_seconds ?? 0), clipDuration);
-      layer.fade_out_seconds = Math.min(Number(layer.fade_out_seconds ?? 0), clipDuration);
+    const next = JSON.parse(projectJson) as typeof initialProject;
+    const audio = next.composition.layers[selectedIndex];
+    audio.start_seconds = start;
+    audio.end_seconds = end;
+    if (audio.kind === "audio") {
+      const clipDuration = end - start;
+      audio.fade_in_seconds = Math.min(Number(audio.fade_in_seconds ?? 0), clipDuration);
+      audio.fade_out_seconds = Math.min(Number(audio.fade_out_seconds ?? 0), clipDuration);
     }
     commitProject(JSON.stringify(next));
     setProjectMessage("Layer timing updated");
@@ -777,16 +788,17 @@ function App() {
   };
 
   const updateSelectedColor = (hex: string) => {
-    if (selectedIndex < 0 || !/^#[0-9a-fA-F]{6}$/.test(hex)) return;
-    const next = JSON.parse(projectJson) as typeof initialProject;
-    const previous = next.composition.layers[selectedIndex].fill ?? { a: 1 };
-    next.composition.layers[selectedIndex].fill = {
+    if (selectedIndex < 0 || !/^#[0-9a-fA-F]{6}$/.test(hex) || !selectedProjectLayer) return;
+    const previous = selectedProjectLayer.fill ?? { a: 1 };
+    const color = {
       r: parseInt(hex.slice(1, 3), 16) / 255,
       g: parseInt(hex.slice(3, 5), 16) / 255,
       b: parseInt(hex.slice(5, 7), 16) / 255,
       a: Number(previous.a ?? 1),
     };
-    commitProject(JSON.stringify(next));
+    void applyProjectCommand({
+      command: "set_fill", layer_id: String(selectedProjectLayer.id), color,
+    });
   };
 
   const updateSelectedEffect = (field: "blur_radius" | "glow_radius", value: number) => {
