@@ -872,6 +872,180 @@ struct AiTextTaskResult {
     billing_note: Option<String>,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+enum AiEditOperation {
+    AddText {
+        id: String, text: String, #[serde(default)] font_family: Option<String>,
+        font_size: f64, fill: String, start_seconds: f64, end_seconds: f64, x: f64, y: f64,
+    },
+    AddShape {
+        id: String, shape: String, width: f64, height: f64, fill: String,
+        start_seconds: f64, end_seconds: f64, x: f64, y: f64,
+    },
+    SetText { layer_id: String, text: String },
+    SetTransform { layer_id: String, property: String, value: f64 },
+    AddKeyframe { layer_id: String, property: String, time_seconds: f64, value: f64, #[serde(default)] easing: Option<String> },
+}
+
+#[derive(serde::Deserialize)]
+struct AiEditPlan {
+    version: u32,
+    summary: String,
+    operations: Vec<AiEditOperation>,
+}
+
+#[derive(serde::Serialize)]
+struct AiEditPreview {
+    project_json: String,
+    summary: String,
+    changes: Vec<String>,
+}
+
+fn ai_plan_color(value: &str) -> Result<serde_json::Value, String> {
+    let hex = value.strip_prefix('#').unwrap_or(value);
+    if hex.len() != 6 && hex.len() != 8 {
+        return Err("AI plan colors must use #RRGGBB or #RRGGBBAA.".into());
+    }
+    let parse = |start: usize| u8::from_str_radix(&hex[start..start + 2], 16)
+        .map(|part| part as f64 / 255.0)
+        .map_err(|_| "AI plan contains an invalid hex color.".to_string());
+    Ok(serde_json::json!({
+        "r": parse(0)?, "g": parse(2)?, "b": parse(4)?,
+        "a": if hex.len() == 8 { parse(6)? } else { 1.0 }
+    }))
+}
+
+fn ai_plan_layer_mut<'a>(project: &'a mut serde_json::Value, layer_id: &str) -> Result<&'a mut serde_json::Value, String> {
+    project.get_mut("composition").and_then(|value| value.get_mut("layers"))
+        .and_then(|value| value.as_array_mut())
+        .and_then(|layers| layers.iter_mut().find(|layer| layer.get("id").and_then(|id| id.as_str()) == Some(layer_id)))
+        .ok_or_else(|| format!("AI plan references unknown layer ID: {layer_id}"))
+}
+
+#[tauri::command]
+fn preview_ai_edit_plan(project_json: String, plan_json: String) -> Result<AiEditPreview, String> {
+    let mut project: serde_json::Value = serde_json::from_str(&project_json)
+        .map_err(|error| format!("Current project JSON is invalid: {error}"))?;
+    let plan_text = plan_json.trim();
+    let plan: AiEditPlan = serde_json::from_str(plan_text)
+        .map_err(|error| format!("AI response is not a valid editable plan: {error}"))?;
+    if plan.version != 1 { return Err("Unsupported AI edit-plan version.".into()); }
+    if plan.summary.trim().is_empty() || plan.summary.len() > 1000 {
+        return Err("AI plan summary must contain 1–1000 characters.".into());
+    }
+    if plan.operations.is_empty() || plan.operations.len() > 20 {
+        return Err("AI plan must contain between 1 and 20 operations.".into());
+    }
+    let layers = project.get("composition").and_then(|value| value.get("layers"))
+        .and_then(|value| value.as_array()).ok_or("Project has no composition layer list.")?;
+    if layers.len() > 100 { return Err("AI editing is limited to projects with at most 100 existing layers.".into()); }
+    let mut changes = Vec::with_capacity(plan.operations.len());
+
+    for operation in plan.operations {
+        match operation {
+            AiEditOperation::AddText { id, text, font_family, font_size, fill, start_seconds, end_seconds, x, y } => {
+                if id.trim().is_empty() || id.len() > 64 || text.len() > 2000
+                    || !font_size.is_finite() || !(1.0..=512.0).contains(&font_size)
+                    || !x.is_finite() || !y.is_finite() {
+                    return Err("AI text-layer operation contains invalid ID, text, font size, or position.".into());
+                }
+                let layer_list = project.get_mut("composition").and_then(|value| value.get_mut("layers"))
+                    .and_then(|value| value.as_array_mut()).ok_or("Project has no layer list.")?;
+                if layer_list.iter().any(|layer| layer.get("id").and_then(|value| value.as_str()) == Some(&id)) {
+                    return Err(format!("AI plan attempted to reuse layer ID: {id}"));
+                }
+                layer_list.push(serde_json::json!({
+                    "kind":"text","id":id,"text":text,"font_family":font_family.unwrap_or_else(|| "Arial".into()),
+                    "font_size":font_size,"fill":ai_plan_color(&fill)?,"start_seconds":start_seconds,"end_seconds":end_seconds,
+                    "transform":{"x":x,"y":y,"scale_x":1.0,"scale_y":1.0,"rotation_degrees":0.0,"opacity":1.0},
+                    "animation":{},"blend_mode":"normal","blur_radius":0.0,"glow_radius":0.0
+                }));
+                changes.push(format!("Add text layer “{}”", text.chars().take(48).collect::<String>()));
+            }
+            AiEditOperation::AddShape { id, shape, width, height, fill, start_seconds, end_seconds, x, y } => {
+                if id.trim().is_empty() || id.len() > 64 || !["rectangle","ellipse"].contains(&shape.as_str())
+                    || !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0
+                    || width > 8192.0 || height > 8192.0 || !x.is_finite() || !y.is_finite() {
+                    return Err("AI shape-layer operation contains an invalid ID, shape, size, or position.".into());
+                }
+                let layer_list = project.get_mut("composition").and_then(|value| value.get_mut("layers"))
+                    .and_then(|value| value.as_array_mut()).ok_or("Project has no layer list.")?;
+                if layer_list.iter().any(|layer| layer.get("id").and_then(|value| value.as_str()) == Some(&id)) {
+                    return Err(format!("AI plan attempted to reuse layer ID: {id}"));
+                }
+                layer_list.push(serde_json::json!({
+                    "kind":"shape","id":id,"shape":shape,"width":width,"height":height,"fill":ai_plan_color(&fill)?,
+                    "start_seconds":start_seconds,"end_seconds":end_seconds,
+                    "transform":{"x":x,"y":y,"scale_x":1.0,"scale_y":1.0,"rotation_degrees":0.0,"opacity":1.0},
+                    "animation":{},"blend_mode":"normal","blur_radius":0.0,"glow_radius":0.0
+                }));
+                changes.push(format!("Add {shape} shape layer"));
+            }
+            AiEditOperation::SetText { layer_id, text } => {
+                if text.len() > 2000 { return Err("AI text content exceeds 2000 characters.".into()); }
+                let layer = ai_plan_layer_mut(&mut project, &layer_id)?;
+                if layer.get("kind").and_then(|value| value.as_str()) != Some("text") {
+                    return Err(format!("Layer {layer_id} is not a text layer."));
+                }
+                layer["text"] = serde_json::Value::String(text.clone());
+                changes.push(format!("Update text on layer {layer_id}"));
+            }
+            AiEditOperation::SetTransform { layer_id, property, value } => {
+                const PROPERTIES: &[&str] = &["x","y","scale_x","scale_y","rotation_degrees","opacity"];
+                if !PROPERTIES.contains(&property.as_str()) || !value.is_finite() {
+                    return Err("AI transform operation contains an unsupported property or non-finite value.".into());
+                }
+                let layer = ai_plan_layer_mut(&mut project, &layer_id)?;
+                if layer.get("kind").and_then(|value| value.as_str()) == Some("audio") {
+                    return Err("Audio layers do not support visual transforms.".into());
+                }
+                layer.get_mut("transform").and_then(|value| value.as_object_mut())
+                    .ok_or_else(|| format!("Layer {layer_id} has no transform."))?
+                    .insert(property.clone(), serde_json::json!(value));
+                changes.push(format!("Set {property} on layer {layer_id}"));
+            }
+            AiEditOperation::AddKeyframe { layer_id, property, time_seconds, value, easing } => {
+                const PROPERTIES: &[&str] = &["x","y","scale_x","scale_y","rotation_degrees","opacity"];
+                if !PROPERTIES.contains(&property.as_str()) || !time_seconds.is_finite() || !value.is_finite() {
+                    return Err("AI keyframe operation contains an unsupported property or invalid numeric value.".into());
+                }
+                let easing = easing.unwrap_or_else(|| "ease_in_out".into());
+                if !["linear","ease_in","ease_out","ease_in_out"].contains(&easing.as_str()) {
+                    return Err("AI keyframe easing must be linear, ease_in, ease_out, or ease_in_out.".into());
+                }
+                let layer = ai_plan_layer_mut(&mut project, &layer_id)?;
+                if layer.get("kind").and_then(|value| value.as_str()) == Some("audio") {
+                    return Err("Audio layers do not support visual keyframes.".into());
+                }
+                let animation = layer.get_mut("animation").and_then(|value| value.as_object_mut())
+                    .ok_or_else(|| format!("Layer {layer_id} has invalid animation data."))?;
+                let track_value = animation.entry(property.clone())
+                    .or_insert_with(|| serde_json::json!({"keyframes":[]}));
+                let track = track_value.get_mut("keyframes").and_then(|value| value.as_array_mut())
+                    .ok_or("Animation track is invalid.")?;
+                if track.iter().any(|frame| frame.get("time_seconds").and_then(|value| value.as_f64()) == Some(time_seconds)) {
+                    return Err(format!("Layer {layer_id} already has a {property} keyframe at {time_seconds}s."));
+                }
+                track.push(serde_json::json!({"time_seconds":time_seconds,"value":value,"easing":easing}));
+                track.sort_by(|a,b| a["time_seconds"].as_f64().unwrap_or(0.0).total_cmp(&b["time_seconds"].as_f64().unwrap_or(0.0)));
+                changes.push(format!("Add {property} keyframe at {time_seconds:.2}s on layer {layer_id}"));
+            }
+        }
+        let current_layers = project.get("composition").and_then(|value| value.get("layers"))
+            .and_then(|value| value.as_array()).map_or(0, |value| value.len());
+        if current_layers > 120 { return Err("AI plan would exceed the 120-layer safety limit.".into()); }
+    }
+
+    let normalized = serde_json::to_string(&project).map_err(|error| error.to_string())?;
+    parse_valid_project(&normalized)?;
+    Ok(AiEditPreview {
+        project_json: serde_json::to_string_pretty(&project).map_err(|error| error.to_string())?,
+        summary: plan.summary,
+        changes,
+    })
+}
+
 #[tauri::command]
 async fn execute_ai_text_task(
     app: AppHandle,
@@ -1043,6 +1217,7 @@ fn main() {
             list_ai_providers,
             plan_ai_route,
             execute_ai_text_task,
+            preview_ai_edit_plan,
             save_ai_provider,
             remove_ai_provider
         ])
