@@ -837,6 +837,7 @@ mod tests {
         let mut matte_layer = match &project.composition.layers[0] {
             Layer::Text(layer) => Layer::Text(layer.clone()),
             Layer::Shape(layer) => Layer::Shape(layer.clone()),
+            Layer::Image(layer) => Layer::Image(layer.clone()),
         };
         if let Layer::Text(layer) = &mut matte_layer { layer.id = "matte".into(); }
         project.composition.layers.push(matte_layer);
