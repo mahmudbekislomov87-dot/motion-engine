@@ -98,10 +98,20 @@ fn render_frame_with_font(
                 let transform = text.animation.evaluate_with_motion_path(
                     time_seconds, text.transform, text.motion_path.as_ref(),
                 );
-                draw_text(
-                    &mut pixels, width, height, &font, &text.text,
-                    text.font_size, text.fill, text.blend_mode, text.mask.as_ref(), transform,
-                );
+                if text.blur_radius > 0.0 {
+                    let mut layer_pixels = vec![0_u8; byte_count];
+                    draw_text(
+                        &mut layer_pixels, width, height, &font, &text.text,
+                        text.font_size, text.fill, BlendMode::Normal, text.mask.as_ref(), transform,
+                    );
+                    gaussian_blur_rgba(&mut layer_pixels, width, height, text.blur_radius);
+                    composite_layer(&mut pixels, &layer_pixels, width, height, text.blend_mode);
+                } else {
+                    draw_text(
+                        &mut pixels, width, height, &font, &text.text,
+                        text.font_size, text.fill, text.blend_mode, text.mask.as_ref(), transform,
+                    );
+                }
             }
             Layer::Shape(shape) => {
                 if time_seconds < shape.start_seconds || time_seconds >= shape.end_seconds {
@@ -110,10 +120,22 @@ fn render_frame_with_font(
                 let transform = shape.animation.evaluate_with_motion_path(
                     time_seconds, shape.transform, shape.motion_path.as_ref(),
                 );
-                draw_shape(
-                    &mut pixels, width, height, shape.width, shape.height,
-                    &shape.shape, shape.fill, shape.gradient.as_ref(), shape.mask.as_ref(), shape.blend_mode, transform,
-                );
+                if shape.blur_radius > 0.0 {
+                    let mut layer_pixels = vec![0_u8; byte_count];
+                    draw_shape(
+                        &mut layer_pixels, width, height, shape.width, shape.height,
+                        &shape.shape, shape.fill, shape.gradient.as_ref(), shape.mask.as_ref(),
+                        BlendMode::Normal, transform,
+                    );
+                    gaussian_blur_rgba(&mut layer_pixels, width, height, shape.blur_radius);
+                    composite_layer(&mut pixels, &layer_pixels, width, height, shape.blend_mode);
+                } else {
+                    draw_shape(
+                        &mut pixels, width, height, shape.width, shape.height,
+                        &shape.shape, shape.fill, shape.gradient.as_ref(), shape.mask.as_ref(),
+                        shape.blend_mode, transform,
+                    );
+                }
             }
         }
     }
@@ -395,6 +417,103 @@ fn blend_pixel(
     pixels[index + 3] = (out_alpha * 255.0).round() as u8;
 }
 
+/// Apply a separable Gaussian blur to an RGBA layer buffer. The temporary
+/// pass stores premultiplied-alpha pixels to avoid dark or colored fringes.
+fn gaussian_blur_rgba(pixels: &mut [u8], width: usize, height: usize, sigma: f64) {
+    if sigma <= 0.0 || width == 0 || height == 0 {
+        return;
+    }
+    let support = (sigma * 3.0).ceil() as isize;
+    let mut kernel = Vec::with_capacity((support * 2 + 1) as usize);
+    let mut total = 0.0;
+    for offset in -support..=support {
+        let weight = (-(offset * offset) as f64 / (2.0 * sigma * sigma)).exp();
+        kernel.push(weight);
+        total += weight;
+    }
+    for weight in &mut kernel {
+        *weight /= total;
+    }
+
+    let mut horizontal = vec![0_u8; pixels.len()];
+    for y in 0..height {
+        for x in 0..width {
+            let mut accum = [0.0_f64; 4];
+            for offset in -support..=support {
+                let sample_x = (x as isize + offset).clamp(0, width as isize - 1) as usize;
+                let index = (y * width + sample_x) * 4;
+                let alpha = pixels[index + 3] as f64 / 255.0;
+                let weight = kernel[(offset + support) as usize];
+                for channel in 0..3 {
+                    accum[channel] += pixels[index + channel] as f64 * alpha * weight;
+                }
+                accum[3] += pixels[index + 3] as f64 * weight;
+            }
+            let target = (y * width + x) * 4;
+            for channel in 0..4 {
+                horizontal[target + channel] = accum[channel].round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+
+    for y in 0..height {
+        for x in 0..width {
+            let mut accum = [0.0_f64; 4];
+            for offset in -support..=support {
+                let sample_y = (y as isize + offset).clamp(0, height as isize - 1) as usize;
+                let index = (sample_y * width + x) * 4;
+                let weight = kernel[(offset + support) as usize];
+                for channel in 0..4 {
+                    accum[channel] += horizontal[index + channel] as f64 * weight;
+                }
+            }
+            let target = (y * width + x) * 4;
+            let alpha = accum[3].clamp(0.0, 255.0);
+            if alpha <= f64::EPSILON {
+                pixels[target..target + 4].fill(0);
+                continue;
+            }
+            for channel in 0..3 {
+                let straight = accum[channel] * 255.0 / alpha;
+                pixels[target + channel] = straight.round().clamp(0.0, 255.0) as u8;
+            }
+            pixels[target + 3] = alpha.round() as u8;
+        }
+    }
+}
+
+fn composite_layer(
+    destination: &mut [u8],
+    source: &[u8],
+    width: usize,
+    height: usize,
+    blend_mode: BlendMode,
+) {
+    for y in 0..height {
+        for x in 0..width {
+            let index = (y * width + x) * 4;
+            let alpha = source[index + 3];
+            if alpha == 0 {
+                continue;
+            }
+            blend_pixel(
+                destination,
+                width,
+                x,
+                y,
+                Color {
+                    r: source[index] as f64 / 255.0,
+                    g: source[index + 1] as f64 / 255.0,
+                    b: source[index + 2] as f64 / 255.0,
+                    a: alpha as f64 / 255.0,
+                },
+                1.0,
+                blend_mode,
+            );
+        }
+    }
+}
+
 fn blend_channel(mode: BlendMode, source: f64, backdrop: f64) -> f64 {
     match mode {
         BlendMode::Normal => source,
@@ -506,6 +625,17 @@ mod tests {
         assert!((middle.r - 0.5).abs() < 1e-9);
         assert!((middle.b - 0.5).abs() < 1e-9);
         assert!(right.r == 0.0 && (right.b - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn gaussian_blur_spreads_alpha_to_neighboring_pixels() {
+        let mut pixels = vec![0_u8; 3 * 4];
+        pixels[4..8].copy_from_slice(&[255, 255, 255, 255]);
+        gaussian_blur_rgba(&mut pixels, 3, 1, 1.0);
+        assert!(pixels[3] > 0, "left neighbor should receive blurred alpha");
+        assert!(pixels[11] > 0, "right neighbor should receive blurred alpha");
+        assert!(pixels[7] < 255, "center alpha should be softened");
+        assert!(pixels[0] > 0 && pixels[8] > 0);
     }
 
     #[test]
