@@ -1,0 +1,103 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from motion_mcp.server import _validate_project, _workspace_path
+
+
+def valid_project():
+    return {
+        "schema_version": "0.2",
+        "name": "Test Project",
+        "composition": {
+            "width": 640,
+            "height": 360,
+            "fps": 30.0,
+            "duration_seconds": 4.0,
+            "layers": [
+                {
+                    "kind": "shape",
+                    "id": "circle",
+                    "shape": "ellipse",
+                    "width": 80.0,
+                    "height": 80.0,
+                    "fill": {"r": 1.0, "g": 0.5, "b": 0.0, "a": 1.0},
+                    "start_seconds": 0.0,
+                    "end_seconds": 4.0,
+                    "transform": {
+                        "x": 320.0,
+                        "y": 180.0,
+                        "scale_x": 1.0,
+                        "scale_y": 1.0,
+                        "rotation_degrees": 0.0,
+                        "opacity": 1.0,
+                    },
+                    "animation": {},
+                }
+            ],
+        },
+    }
+
+
+class ProjectValidationTests(unittest.TestCase):
+    def test_accepts_valid_project(self):
+        _validate_project(valid_project())
+
+    def test_rejects_duplicate_layer_ids(self):
+        project = valid_project()
+        project["composition"]["layers"].append(
+            dict(project["composition"]["layers"][0])
+        )
+        with self.assertRaisesRegex(ValueError, "Duplicate layer ID"):
+            _validate_project(project)
+
+    def test_rejects_keyframes_out_of_order(self):
+        project = valid_project()
+        project["composition"]["layers"][0]["animation"] = {
+            "x": {
+                "keyframes": [
+                    {"time_seconds": 2.0, "value": 10.0, "easing": "linear"},
+                    {"time_seconds": 1.0, "value": 20.0, "easing": "linear"},
+                ]
+            }
+        }
+        with self.assertRaisesRegex(ValueError, "strictly increasing"):
+            _validate_project(project)
+
+    def test_rejects_invalid_opacity_keyframe(self):
+        project = valid_project()
+        project["composition"]["layers"][0]["animation"] = {
+            "opacity": {
+                "keyframes": [
+                    {"time_seconds": 1.0, "value": 1.5, "easing": "linear"}
+                ]
+            }
+        }
+        with self.assertRaisesRegex(ValueError, "Opacity keyframe"):
+            _validate_project(project)
+
+    def test_rejects_unknown_schema_version(self):
+        project = valid_project()
+        project["schema_version"] = "99.0"
+        with self.assertRaisesRegex(ValueError, "schema_version"):
+            _validate_project(project)
+
+
+class WorkspacePathTests(unittest.TestCase):
+    def test_rejects_parent_directory_escape(self):
+        with tempfile.TemporaryDirectory() as workspace:
+            with patch.dict(os.environ, {"MOTION_ENGINE_WORKSPACE": workspace}):
+                with self.assertRaisesRegex(ValueError, "stay inside"):
+                    _workspace_path("../outside.json", must_exist=False)
+
+    def test_accepts_relative_path_inside_workspace(self):
+        with tempfile.TemporaryDirectory() as workspace:
+            with patch.dict(os.environ, {"MOTION_ENGINE_WORKSPACE": workspace}):
+                result = _workspace_path("projects/test.json", must_exist=False)
+                self.assertTrue(result.is_relative_to(Path(workspace).resolve()))
+
+
+if __name__ == "__main__":
+    unittest.main()
