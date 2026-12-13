@@ -26,14 +26,16 @@ struct DecodedImage {
 pub struct VideoFrameCache {
     entries: HashMap<String, DecodedImage>,
     order: VecDeque<String>,
+    total_bytes: usize,
 }
 
 impl Default for VideoFrameCache {
-    fn default() -> Self { Self { entries: HashMap::new(), order: VecDeque::new() } }
+    fn default() -> Self { Self { entries: HashMap::new(), order: VecDeque::new(), total_bytes: 0 } }
 }
 
 impl VideoFrameCache {
     const MAX_ENTRIES: usize = 8;
+    const MAX_BYTES: usize = 128 * 1024 * 1024;
     fn get(&mut self, key: &str) -> Option<DecodedImage> {
         let frame = self.entries.get(key)?.clone();
         if let Some(index) = self.order.iter().position(|item| item == key) { self.order.remove(index); }
@@ -41,15 +43,20 @@ impl VideoFrameCache {
         Some(frame)
     }
     fn insert(&mut self, key: String, frame: DecodedImage) {
-        if self.entries.contains_key(&key) {
-            self.entries.insert(key.clone(), frame);
+        let frame_bytes = frame.rgba.len();
+        if frame_bytes > Self::MAX_BYTES { return; }
+        if let Some(previous) = self.entries.remove(&key) {
+            self.total_bytes = self.total_bytes.saturating_sub(previous.rgba.len());
             if let Some(index) = self.order.iter().position(|item| item == &key) { self.order.remove(index); }
-            self.order.push_back(key);
-            return;
         }
-        while self.entries.len() >= Self::MAX_ENTRIES {
-            if let Some(oldest) = self.order.pop_front() { self.entries.remove(&oldest); } else { break; }
+        while self.entries.len() >= Self::MAX_ENTRIES || self.total_bytes.saturating_add(frame_bytes) > Self::MAX_BYTES {
+            if let Some(oldest) = self.order.pop_front() {
+                if let Some(removed) = self.entries.remove(&oldest) {
+                    self.total_bytes = self.total_bytes.saturating_sub(removed.rgba.len());
+                }
+            } else { break; }
         }
+        self.total_bytes = self.total_bytes.saturating_add(frame_bytes);
         self.order.push_back(key.clone());
         self.entries.insert(key, frame);
     }
@@ -1110,6 +1117,7 @@ mod tests {
         assert!(cache.get("frame-0").is_some(), "recently accessed frame should remain cached");
         assert!(cache.get("frame-new").is_some());
         assert_eq!(cache.entries.len(), VideoFrameCache::MAX_ENTRIES);
+        assert!(cache.total_bytes <= VideoFrameCache::MAX_BYTES);
     }
 
     #[test]
