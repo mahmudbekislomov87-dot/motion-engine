@@ -24,7 +24,8 @@ function App() {
   const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null);
   const [bridgeError, setBridgeError] = useState(false);
   const [projectJson, setProjectJson] = useState(JSON.stringify(initialProject));
-  const [projectPath, setProjectPath] = useState<string | null>(null);\n  const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
+  const [projectPath, setProjectPath] = useState<string | null>(null);
+  const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
   const [projectMessage, setProjectMessage] = useState("");
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [previewTime, setPreviewTime] = useState(0);
@@ -112,7 +113,9 @@ function App() {
       setRedoStack([]);
       setPreviewImage(null);
       setPreviewTime(0);
-      setProjectPath(selected);\n      const assets = await invoke<MediaAsset[]>("list_project_media", { projectPath: selected });\n      setMediaAssets(assets);
+      setProjectPath(selected);
+      const assets = await invoke<MediaAsset[]>("list_project_media", { projectPath: selected });
+      setMediaAssets(assets);
       setProjectMessage(`Opened ${parsed.name ?? "project"} · ${assets.length} media assets`);
     } catch (error) { setProjectMessage(String(error)); }
   };
