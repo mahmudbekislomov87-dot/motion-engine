@@ -424,13 +424,14 @@ fn start_render_job(
                     if job.id == job_id {
                         job.status = "running".into(); job.stage = stage.to_string();
                         job.current = current; job.total = total;
-                        job.progress = if stage == "encoding" { 0.95 } else if total > 0 { current as f64 / total as f64 * 0.9 } else { 0.0 };
+                        job.progress = if stage == "encoding" { 0.9 } else if total > 0 { current as f64 / total as f64 * 0.9 } else { 0.0 };
                         job.message = if stage == "encoding" { "Encoding MP4 with FFmpeg…".into() } else { format!("Rendering frame {current} of {total}") };
                         persist_render_job(job);
                     }
                 }
             }
         };
+        update("rendering", 0, total);
         let result = export_mp4_with_assets_controlled(
             &project, &font, &output, &ffmpeg, asset_root.as_deref(),
             RenderOptions::default(), overwrite, update, &|| cancel.load(Ordering::Relaxed),
@@ -441,7 +442,7 @@ fn start_render_job(
                     match result {
                         Ok(()) => { job.status="completed".into(); job.stage="completed".into(); job.progress=1.0; job.current=job.total; job.message=format!("Video exported: {}",job.output_path); }
                         Err(motion_renderer::RenderError::Cancelled) => { job.status="cancelled".into(); job.stage="cancelled".into(); job.message="Render cancelled. Temporary frames were cleaned up.".into(); }
-                        Err(error) => { job.status="failed".into(); job.stage="failed".into(); job.message=error.to_string(); }
+                        Err(error) => { let _ = fs::remove_file(&output); job.status="failed".into(); job.stage="failed".into(); job.message=error.to_string(); }
                     }
                     persist_render_job(job);
                 }
