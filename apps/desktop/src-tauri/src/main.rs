@@ -159,13 +159,15 @@ fn engine_status() -> serde_json::Value {
             "validated project file open and save",
             "portable project media import, listing and removal",
             "still image layers with transform animation and PNG preview",
+            "video clip layers with FFmpeg frame decoding and MP4 compositing",
             "PNG composition frame preview",
             "FFmpeg-backed MP4 export"
         ],
         "limitations": [
             "3D rendering is not implemented",
             "GPU acceleration is not implemented",
-            "audio and full video timeline are not implemented"
+            "audio timeline and waveform editing are not implemented",
+            "video frame caching and continuous playback are not implemented"
         ]
     })
 }
