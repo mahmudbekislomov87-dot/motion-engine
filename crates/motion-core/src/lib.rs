@@ -42,6 +42,8 @@ pub struct TextLayer {
     pub transform: Transform,
     #[serde(default)]
     pub animation: TransformAnimation,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion_path: Option<BezierMotionPath>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -58,6 +60,8 @@ pub struct ShapeLayer {
     pub transform: Transform,
     #[serde(default)]
     pub animation: TransformAnimation,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion_path: Option<BezierMotionPath>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -66,6 +70,95 @@ pub struct LinearGradient {
     pub end: Color,
     /// Direction in degrees: 0 is left-to-right, 90 is top-to-bottom.
     pub angle_degrees: f64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct PathPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// One timed cubic Bezier segment. The easing curve controls progress along
+/// the segment's time interval; the four points define its spatial curve.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct BezierSegment {
+    pub start_seconds: f64,
+    pub end_seconds: f64,
+    pub start: PathPoint,
+    pub control1: PathPoint,
+    pub control2: PathPoint,
+    pub end: PathPoint,
+    #[serde(default)]
+    pub easing: Easing,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct BezierMotionPath {
+    pub segments: Vec<BezierSegment>,
+}
+
+impl BezierMotionPath {
+    /// Evaluate the path at timeline time. Before/after the path, hold its
+    /// first/last endpoint. Adjacent segments must be continuous.
+    pub fn evaluate(&self, time_seconds: f64) -> Option<PathPoint> {
+        let first = self.segments.first()?;
+        if time_seconds <= first.start_seconds {
+            return Some(first.start);
+        }
+        for segment in &self.segments {
+            if time_seconds <= segment.end_seconds {
+                let raw = ((time_seconds - segment.start_seconds)
+                    / (segment.end_seconds - segment.start_seconds))
+                    .clamp(0.0, 1.0);
+                let t = segment.easing.apply(raw);
+                let u = 1.0 - t;
+                let x = u.powi(3) * segment.start.x
+                    + 3.0 * u.powi(2) * t * segment.control1.x
+                    + 3.0 * u * t.powi(2) * segment.control2.x
+                    + t.powi(3) * segment.end.x;
+                let y = u.powi(3) * segment.start.y
+                    + 3.0 * u.powi(2) * t * segment.control1.y
+                    + 3.0 * u * t.powi(2) * segment.control2.y
+                    + t.powi(3) * segment.end.y;
+                return Some(PathPoint { x, y });
+            }
+        }
+        self.segments.last().map(|segment| segment.end)
+    }
+
+    fn validate(&self, duration_seconds: f64) -> Result<(), ProjectError> {
+        if self.segments.is_empty() {
+            return Err(ProjectError::EmptyMotionPath);
+        }
+        let mut previous: Option<&BezierSegment> = None;
+        for segment in &self.segments {
+            if !segment.start_seconds.is_finite()
+                || !segment.end_seconds.is_finite()
+                || segment.start_seconds < 0.0
+                || segment.end_seconds > duration_seconds
+                || segment.end_seconds <= segment.start_seconds
+            {
+                return Err(ProjectError::InvalidMotionPath);
+            }
+            for point in [segment.start, segment.control1, segment.control2, segment.end] {
+                if !point.x.is_finite() || !point.y.is_finite() {
+                    return Err(ProjectError::InvalidMotionPath);
+                }
+            }
+            if let Some(previous_segment) = previous {
+                let time_contiguous =
+                    (previous_segment.end_seconds - segment.start_seconds).abs() <= 1e-9;
+                let position_contiguous =
+                    (previous_segment.end.x - segment.start.x).abs() <= 1e-6
+                    && (previous_segment.end.y - segment.start.y).abs() <= 1e-6;
+                if !time_contiguous || !position_contiguous {
+                    return Err(ProjectError::DiscontinuousMotionPath);
+                }
+            }
+            previous = Some(segment);
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -220,7 +313,16 @@ pub struct TransformAnimation {
 
 impl TransformAnimation {
     pub fn evaluate(&self, time_seconds: f64, base: Transform) -> Transform {
-        Transform {
+        self.evaluate_with_motion_path(time_seconds, base, None)
+    }
+
+    pub fn evaluate_with_motion_path(
+        &self,
+        time_seconds: f64,
+        base: Transform,
+        motion_path: Option<&BezierMotionPath>,
+    ) -> Transform {
+        let mut transform = Transform {
             x: self.x.evaluate(time_seconds, base.x),
             y: self.y.evaluate(time_seconds, base.y),
             scale_x: self.scale_x.evaluate(time_seconds, base.scale_x),
@@ -229,7 +331,12 @@ impl TransformAnimation {
                 time_seconds, base.rotation_degrees,
             ),
             opacity: self.opacity.evaluate(time_seconds, base.opacity).clamp(0.0, 1.0),
+        };
+        if let Some(point) = motion_path.and_then(|path| path.evaluate(time_seconds)) {
+            transform.x = point.x;
+            transform.y = point.y;
         }
+        transform
     }
 
     fn validate(&self, duration_seconds: f64) -> Result<(), ProjectError> {
@@ -272,6 +379,12 @@ pub enum ProjectError {
     InvalidColor,
     #[error("linear gradient angle must be finite")]
     InvalidGradientAngle,
+    #[error("Bezier motion path must contain at least one segment")]
+    EmptyMotionPath,
+    #[error("Bezier motion path contains invalid time or coordinates")]
+    InvalidMotionPath,
+    #[error("Bezier motion path segments must be continuous in time and position")]
+    DiscontinuousMotionPath,
     #[error("transform values must be finite")]
     InvalidTransform,
     #[error("keyframe time and value must be finite and time must be in the composition")]
@@ -320,6 +433,9 @@ impl Project {
                     }
                     validate_transform(text.transform)?;
                     text.animation.validate(comp.duration_seconds)?;
+                    if let Some(path) = &text.motion_path {
+                        path.validate(comp.duration_seconds)?;
+                    }
                 }
                 Layer::Shape(shape) => {
                     validate_common(
@@ -340,6 +456,9 @@ impl Project {
                         }
                     }
                     shape.animation.validate(comp.duration_seconds)?;
+                    if let Some(path) = &shape.motion_path {
+                        path.validate(comp.duration_seconds)?;
+                    }
                 }
             }
         }
@@ -356,10 +475,14 @@ impl Project {
     ) -> Option<Transform> {
         self.composition.layers.iter().find_map(|layer| match layer {
             Layer::Text(layer) if layer.id == layer_id => {
-                Some(layer.animation.evaluate(time_seconds, layer.transform))
+                Some(layer.animation.evaluate_with_motion_path(
+                    time_seconds, layer.transform, layer.motion_path.as_ref(),
+                ))
             }
             Layer::Shape(layer) if layer.id == layer_id => {
-                Some(layer.animation.evaluate(time_seconds, layer.transform))
+                Some(layer.animation.evaluate_with_motion_path(
+                    time_seconds, layer.transform, layer.motion_path.as_ref(),
+                ))
             }
             _ => None,
         })
@@ -438,6 +561,7 @@ mod tests {
                     start_seconds: 0.0,
                     end_seconds: 5.0,
                     transform: Transform { x: 100.0, y: 540.0, ..Transform::default() },
+                    motion_path: None,
                     animation: TransformAnimation {
                         x: ScalarTrack {
                             keyframes: vec![
