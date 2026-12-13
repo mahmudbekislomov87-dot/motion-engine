@@ -19,7 +19,8 @@ Read the full [Product Vision](docs/PRODUCT_VISION.md) and [Roadmap](docs/ROADMA
 - Professional depth is a core requirement; this is not a deliberately limited beginner editor.
 - AI makes complex workflows easier; it does not remove advanced controls.
 - AI and manual operations use the same project model and typed engine commands.
-- AI is optional: projects can be opened, edited, saved, and rendered locally without an AI provider.
+- AI is optional: the professional editor, project files, manual tools, preview, and local rendering remain usable with no provider configured, no API key, no network, or all AI features disabled.
+- The editing engine and renderer do not depend on AI services; AI is an optional client of the engine, not the engine itself.
 - Provider choice, routing, permissions, usage limits, and spending caps belong to the user.
 - No silent switch to a paid provider and no unexpected paid requests.
 - AI output must be editable project data, not only flattened video.
@@ -65,7 +66,7 @@ Important limitations:
 - Audio is mixed into MP4 export but is not played in the preview.
 - Video preview/export uses local FFmpeg; some workflows ask the user to select its executable.
 - Rendering text requires a font file.
-- The initial provider manager is implemented: provider/model settings, secure credential save/delete commands, capability-based routing, cost estimates, and provider-specific HTTP execution. The AI Director currently supports a bounded first set of editable operations: add text/shape layers, update text/fill colors, set blur/glow effects and visual transforms, and add transform keyframes. Proposed changes are validated and previewed before explicit Apply; applied changes enter Undo history. In-flight AI cancellation, mock-server connection tests, a unified command layer shared with manual editing, and broader effects/compositing/timeline operations remain planned.
+- The initial provider manager is implemented: provider/model settings, secure credential save/delete commands, capability-based routing, cost estimates, and provider-specific HTTP execution. The AI Director supports a bounded set of editable operations including text/shape creation, text/fill edits, blur/glow, transforms, keyframes, timing, masks, track mattes, and blend modes. Proposed changes are validated and previewed before explicit Apply; applied changes enter Undo history. The AI provider is optional and does not power the core editor. In-flight AI cancellation, mock-server connection tests, a unified command layer shared with manual editing, and broader effects/compositing/timeline operations remain planned.
 - 3D, GPU acceleration, advanced tracking, and a full production VFX pipeline remain planned.
 - CI and manual Windows end-to-end testing must be checked before calling the desktop app release-ready.
 
