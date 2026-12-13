@@ -406,7 +406,7 @@ pub fn build_provider_http_request(
             ],
             json!({
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                "generationConfig": {"responseMimeType": "text/plain"}
+                "generationConfig": {"responseMimeType": "text/plain", "maxOutputTokens": 2048}
             }),
         ),
         ProviderKind::Anthropic => (
@@ -432,7 +432,8 @@ pub fn build_provider_http_request(
                 ],
                 json!({
                     "model": model.id,
-                    "messages": [{"role": "user", "content": prompt}]
+                    "messages": [{"role": "user", "content": prompt}],
+                    "max_tokens": 2048
                 }),
             )
         }
