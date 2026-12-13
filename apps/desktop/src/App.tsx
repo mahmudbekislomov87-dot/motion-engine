@@ -19,6 +19,8 @@ function App() {
   const [projectJson, setProjectJson] = useState(JSON.stringify({ schema_version: "0.2", name: "Untitled Project", composition: { width: 1920, height: 1080, fps: 30, duration_seconds: 10, layers: [] } }));
   const [projectPath, setProjectPath] = useState<string | null>(null);
   const [projectMessage, setProjectMessage] = useState("");
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [previewTime, setPreviewTime] = useState(0);
 
   const saveCurrentProject = async () => {
     try {
@@ -58,6 +60,18 @@ function App() {
       setSelectedLayer(loadedLayers[0]?.id ?? 0);
       setProjectPath(selected);
       setProjectMessage(`Opened ${parsed.name ?? "project"}`);
+    } catch (error) {
+      setProjectMessage(String(error));
+    }
+  };
+
+  const renderPreview = async () => {
+    try {
+      const fontPath = await open({ title: "Choose a font for preview", multiple: false, filters: [{ name: "Font", extensions: ["ttf", "otf"] }] });
+      if (!fontPath || Array.isArray(fontPath)) return;
+      const image = await invoke<string>("render_preview_frame", { projectJson, fontPath, timeSeconds: previewTime });
+      setPreviewImage(image);
+      setProjectMessage("Preview rendered");
     } catch (error) {
       setProjectMessage(String(error));
     }
@@ -134,10 +148,10 @@ function App() {
         </aside>
 
         <section className="center-workspace">
-          <div className="viewer-toolbar"><span>COMPOSITION VIEWER</span><div><span className="muted">Fit</span><span className="divider">|</span><span className="muted">100%</span><span className="divider">|</span><span className="muted">1920 × 1080</span></div></div>
+          <div className="viewer-toolbar"><span>COMPOSITION VIEWER</span><div><label className="muted">Time <input aria-label="Preview time in seconds" type="number" min="0" step="0.1" value={previewTime} onChange={(event) => setPreviewTime(Number(event.target.value))} style={{ width: 58, marginLeft: 5, background: "#22252e", color: "#eee", border: "1px solid #363a46", borderRadius: 4, padding: 4 }} /></label><button type="button" onClick={renderPreview} className="quiet-button">Render frame</button><span className="muted">1920 × 1080</span></div></div>
           <div className="viewer-area">
             <div className="viewer-frame">
-              <div className="viewer-placeholder"><div className="play-symbol">▶</div><b>Composition preview</b><span>Connect the renderer to see your project here.</span></div>
+              {previewImage ? <img src={previewImage} alt="Rendered composition frame" style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <div className="viewer-placeholder"><div className="play-symbol">▶</div><b>Composition preview</b><span>Choose a font and render a frame to preview your composition.</span></div>}
             </div>
           </div>
           <div className="transport">
