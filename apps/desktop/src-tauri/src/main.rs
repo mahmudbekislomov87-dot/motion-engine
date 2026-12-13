@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use motion_core::{Layer, Project};
-use motion_renderer::{export_mp4_with_assets, image_dimensions, render_frame_with_media_cached, render_png_with_media, RenderOptions, VideoFrameCache};
+use motion_renderer::{export_mp4_with_assets, image_dimensions, prefetch_video_frames, render_frame_with_media_cached, render_png_with_media, RenderOptions, VideoFrameCache};
 use base64::Engine as _;
 use std::fs;
 use std::path::PathBuf;
@@ -244,7 +244,7 @@ fn engine_status() -> serde_json::Value {
             "validated project file open and save",
             "portable project media import, listing and removal",
             "still image layers with transform animation, PNG preview and bounded decoded-image caching",
-            "video clip layers with FFmpeg frame decoding, bounded preview frame caching and MP4 compositing",
+            "video clip layers with FFmpeg frame decoding, bounded preview frame caching, batched sequential frame prefetch and MP4 compositing",
             "audio clips with trim, source offset, playback speed, volume, fades and FFmpeg mixing",
             "audio waveform analysis with FFmpeg",
             "PNG composition frame preview",
@@ -255,7 +255,7 @@ fn engine_status() -> serde_json::Value {
             "GPU acceleration is not implemented",
             "real-time audio playback and waveform caching are not implemented",
             "audio streams embedded in video clips are not automatically extracted",
-            "shared media preview cache is limited to eight decoded images/video frames or 128 MiB; FFmpeg is still launched on video cache misses",
+            "shared media preview cache is limited to eight decoded images/video frames or 128 MiB; sequential playback prefetches small batches but still launches FFmpeg once per batch",
             "continuous real-time video playback is not guaranteed"
         ]
     })
@@ -405,6 +405,24 @@ async fn export_video(
 }
 
 #[tauri::command]
+fn prefetch_preview_video_frames(
+    project_json: String,
+    start_frame: u32,
+    frame_count: u32,
+    project_path: String,
+    ffmpeg_path: String,
+    video_cache: State<'_, Mutex<VideoFrameCache>>,
+) -> Result<usize, String> {
+    let project = parse_valid_project(&project_json)?;
+    let ffmpeg = PathBuf::from(ffmpeg_path);
+    if !ffmpeg.is_file() { return Err(format!("FFmpeg executable does not exist: {}", ffmpeg.display())); }
+    let asset_root = PathBuf::from(&project_path).parent().map(PathBuf::from);
+    let mut cache = video_cache.lock().map_err(|_| "Video frame cache is unavailable.".to_string())?;
+    prefetch_video_frames(&project, start_frame, frame_count, asset_root.as_deref(), Some(&ffmpeg), &mut cache)
+        .map_err(|error| format!("Video prefetch failed: {error}"))
+}
+
+#[tauri::command]
 fn render_preview_frame(
     project_json: String,
     font_path: String,
@@ -464,6 +482,7 @@ fn main() {
             load_project,
             render_preview,
             render_preview_frame,
+            prefetch_preview_video_frames,
             export_video
         ])
         .run(tauri::generate_context!())
