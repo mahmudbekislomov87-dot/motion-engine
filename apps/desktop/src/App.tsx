@@ -8,6 +8,7 @@ type Layer = { id: number; name: string; kind: "Text" | "Shape" | "Image" | "Vid
 type TransformKey = "x" | "y" | "scale_x" | "scale_y" | "rotation_degrees" | "opacity";
 type ProjectLayer = Record<string, any> & { kind: "text" | "shape" | "image" | "video" | "audio"; transform?: Record<string, number> };
 type MediaAsset = { id: string; name: string; relative_path: string; kind: "image" | "video" | "audio" | "font"; size_bytes: number; pixel_width?: number; pixel_height?: number; duration_seconds?: number };
+type RenderJob = { id: string; status: "queued" | "running" | "completed" | "failed" | "cancelled"; stage: string; progress: number; current: number; total: number; output_path: string; message: string };
 
 const initialProject = {
   schema_version: "0.2",
@@ -29,6 +30,7 @@ function App() {
   const [audioWaveform, setAudioWaveform] = useState<number[]>([]);
   const [audioWaveformSource, setAudioWaveformSource] = useState<string | null>(null);
   const [projectMessage, setProjectMessage] = useState("");
+  const [renderJob, setRenderJob] = useState<RenderJob | null>(null);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [previewTime, setPreviewTime] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -57,6 +59,26 @@ function App() {
       })))
       .sort((left, right) => left.time - right.time || left.property.localeCompare(right.property));
   }, [selectedProjectLayer]);
+
+  useEffect(() => {
+    if (!renderJob || !["queued", "running"].includes(renderJob.status)) return;
+    const timer = window.setInterval(() => {
+      void invoke<RenderJob | null>("render_job_status").then((job) => {
+        if (job) {
+          setRenderJob(job);
+          if (["completed", "failed", "cancelled"].includes(job.status)) setProjectMessage(job.message);
+        }
+      }).catch((error) => setProjectMessage(`Render status error: ${String(error)}`));
+    }, 400);
+    return () => window.clearInterval(timer);
+  }, [renderJob?.id, renderJob?.status]);
+
+  const cancelRender = async () => {
+    try {
+      await invoke<boolean>("cancel_render_job");
+      setProjectMessage("Cancellation requested…");
+    } catch (error) { setProjectMessage(String(error)); }
+  };
 
   const commitProject = (next: string) => {
     setUndoStack((stack) => [...stack.slice(-49), projectJson]);
@@ -238,11 +260,12 @@ function App() {
       if (!ffmpegPath || Array.isArray(ffmpegPath)) return;
       const outputPath = await save({ title: "Export MP4 video", defaultPath: `${document.name || "Motion-Engine"}.mp4`, filters: [{ name: "MP4 video", extensions: ["mp4"] }] });
       if (!outputPath) return;
-      setProjectMessage("Rendering video…");
-      const result = await invoke<string>("export_video", {
+      const jobId = await invoke<string>("start_render_job", {
         projectJson, fontPath, outputPath, ffmpegPath, projectPath: projectPath ?? "", overwrite: true,
       });
-      setProjectMessage(`Video exported: ${result}`);
+      setProjectMessage(`Render queued: ${jobId}`);
+      const initial = await invoke<RenderJob | null>("render_job_status");
+      if (initial) setRenderJob(initial);
     } catch (error) { setProjectMessage(String(error)); }
   };
 
@@ -677,6 +700,14 @@ function App() {
           <button className="icon-button" type="button" aria-label="Settings">⚙</button>
         </div>
       </header>
+      {renderJob && <section className="render-queue" aria-live="polite">
+        <div className="render-queue-heading">
+          <b>RENDER QUEUE</b><span>{renderJob.stage.toUpperCase()} · {Math.round(renderJob.progress * 100)}%</span>
+          {["queued", "running"].includes(renderJob.status) && <button type="button" onClick={cancelRender}>Cancel render</button>}
+        </div>
+        <div className="render-progress-track"><div className="render-progress-fill" style={{ width: `${Math.max(0, Math.min(100, renderJob.progress * 100))}%` }} /></div>
+        <div className="render-queue-detail"><span>{renderJob.message}</span><span>{renderJob.current}/{renderJob.total} frames</span></div>
+      </section>}
 
       <div className="workspace">
         <aside className="left-panel">
