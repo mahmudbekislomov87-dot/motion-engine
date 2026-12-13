@@ -249,7 +249,7 @@ def engine_capabilities() -> dict[str, list[str]]:
             "add rectangle and ellipse layers",
             "set and replace transform-channel keyframes",
             "update static layer transforms",
-            "remove layers by unique ID",
+            "remove layers by unique ID",\n            "reorder layers in the composition stack",
             "render a single PNG preview frame",
             "validate schema, timing, colors, transforms, and unique layer IDs",
             "text and shape layers",
@@ -448,6 +448,37 @@ def set_transform(
     layer["transform"][channel] = numeric_value
     _write_project(path, project)
     return {"status": "success", "layer_id": layer_id, "channel": channel}
+
+
+def _reorder_layer(project: dict[str, Any], layer_id: str, target_index: int) -> None:
+    """Move a layer to a zero-based composition stack index."""
+    layers = project["composition"]["layers"]
+    if isinstance(target_index, bool) or not isinstance(target_index, int):
+        raise ValueError("target_index must be an integer.")
+    if target_index < 0 or target_index >= len(layers):
+        raise ValueError(f"target_index must be between 0 and {len(layers) - 1}.")
+    source_index = next(
+        (index for index, layer in enumerate(layers) if layer["id"] == layer_id),
+        None,
+    )
+    if source_index is None:
+        raise ValueError(f"Layer not found: {layer_id}")
+    layer = layers.pop(source_index)
+    layers.insert(target_index, layer)
+
+
+@mcp.tool()
+def reorder_layer(project_path: str, layer_id: str, target_index: int) -> dict[str, Any]:
+    """Move a layer within the composition stack; index 0 is the backmost layer."""
+    path, project = _read_project(project_path)
+    _reorder_layer(project, layer_id, target_index)
+    _write_project(path, project)
+    return {
+        "status": "success",
+        "layer_id": layer_id,
+        "target_index": target_index,
+        "layer_order": [layer["id"] for layer in project["composition"]["layers"]],
+    }
 
 
 @mcp.tool()
