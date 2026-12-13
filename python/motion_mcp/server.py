@@ -156,6 +156,19 @@ def _validate_project(project: Any) -> None:
             for dimension in ("width", "height"):
                 if _finite_number(layer.get(dimension), f"{prefix}.{dimension}") <= 0:
                     raise ValueError(f"{prefix}.{dimension} must be greater than zero.")
+            gradient = layer.get("gradient")
+            if gradient is not None:
+                if not isinstance(gradient, dict):
+                    raise ValueError(f"{prefix}.gradient must be an object.")
+                _finite_number(gradient.get("angle_degrees"), f"{prefix}.gradient.angle_degrees")
+                for stop_name in ("start", "end"):
+                    stop = gradient.get(stop_name)
+                    if not isinstance(stop, dict):
+                        raise ValueError(f"{prefix}.gradient.{stop_name} must be an RGBA object.")
+                    for channel in ("r", "g", "b", "a"):
+                        value = _finite_number(stop.get(channel), f"{prefix}.gradient.{stop_name}.{channel}")
+                        if not 0 <= value <= 1:
+                            raise ValueError(f"{prefix}.gradient.{stop_name}.{channel} must be between 0 and 1.")
 
         animation = layer.get("animation", {})
         if not isinstance(animation, dict):
@@ -246,7 +259,7 @@ def engine_capabilities() -> dict[str, list[str]]:
         "available": [
             "create project JSON with composition settings",
             "add text layers",
-            "add rectangle and ellipse layers",
+            "add rectangle and ellipse layers",\n            "apply and clear linear gradients on shape layers",
             "set and replace transform-channel keyframes",
             "update static layer transforms",
             "remove layers by unique ID",
@@ -367,6 +380,60 @@ def add_shape_layer(
     project["composition"]["layers"].append(layer)
     _write_project(path, project)
     return {"status": "success", "layer_id": layer_id}
+
+
+@mcp.tool()
+def set_linear_gradient(
+    project_path: str,
+    layer_id: str,
+    start_r: float,
+    start_g: float,
+    start_b: float,
+    end_r: float,
+    end_g: float,
+    end_b: float,
+    angle_degrees: float = 0.0,
+    start_a: float = 1.0,
+    end_a: float = 1.0,
+) -> dict[str, str]:
+    """Apply a linear gradient to a rectangle or ellipse layer.
+
+    Color channels are normalized from 0 to 1. Angle 0 is left-to-right;
+    90 is top-to-bottom. Existing solid fill is retained as the fallback.
+    """
+    path, project = _read_project(project_path)
+    layer = next(
+        (item for item in project["composition"]["layers"] if item["id"] == layer_id),
+        None,
+    )
+    if layer is None:
+        raise ValueError(f"Layer not found: {layer_id}")
+    if layer["kind"] != "shape":
+        raise ValueError("Linear gradients are currently supported only on shape layers.")
+    layer["gradient"] = {
+        "start": _default_fill(start_r, start_g, start_b, start_a),
+        "end": _default_fill(end_r, end_g, end_b, end_a),
+        "angle_degrees": _finite_number(angle_degrees, "angle_degrees"),
+    }
+    _write_project(path, project)
+    return {"status": "success", "layer_id": layer_id, "gradient": "linear"}
+
+
+@mcp.tool()
+def clear_gradient(project_path: str, layer_id: str) -> dict[str, str]:
+    """Remove a shape layer's gradient and return it to its solid fill."""
+    path, project = _read_project(project_path)
+    layer = next(
+        (item for item in project["composition"]["layers"] if item["id"] == layer_id),
+        None,
+    )
+    if layer is None:
+        raise ValueError(f"Layer not found: {layer_id}")
+    if layer["kind"] != "shape":
+        raise ValueError("Gradients are currently supported only on shape layers.")
+    layer.pop("gradient", None)
+    _write_project(path, project)
+    return {"status": "success", "layer_id": layer_id, "gradient": "cleared"}
 
 
 @mcp.tool()
