@@ -682,7 +682,7 @@ pub fn export_mp4_with_assets(
     for frame_index in 0..frame_count {
         let time = frame_index as f64 / project.composition.fps;
         let frame_path = temp_dir.path().join(format!("frame_{frame_index:06}.png"));
-        let video_cache = load_video_assets(project, time, asset_root, Some(ffmpeg_path))?;
+        let video_cache = load_video_assets(project, time, asset_root, Some(ffmpeg_path), None)?;
         let pixels = render_frame_with_font(project, time, &font, &image_cache, &video_cache, options)?;
         write_png(&pixels, project.composition.width, project.composition.height, &frame_path)?;
     }
