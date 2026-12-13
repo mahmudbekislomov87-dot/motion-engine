@@ -60,7 +60,8 @@ if (-not $SkipClaudeConfig) {
         }
     }
     $config.mcpServers | Add-Member -Force -MemberType NoteProperty -Name "motion-engine" -Value $serverConfig
-    $config | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $configPath -Encoding UTF8
+    $json = $config | ConvertTo-Json -Depth 30
+    [System.IO.File]::WriteAllText($configPath, $json, [System.Text.UTF8Encoding]::new($false))
     Write-Host "Claude Desktop configuration updated: $configPath" -ForegroundColor Green
 }
 
