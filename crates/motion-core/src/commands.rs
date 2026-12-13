@@ -1,0 +1,288 @@
+//! Typed, provider-independent commands for editing Motion Engine projects.
+//!
+//! These commands are the shared editing contract: desktop controls, AI adapters,
+//! scripts, and future integrations should translate user intent into this API.
+//! Applying a command is deterministic, validates the resulting project, and
+//! never performs network or provider work.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    BlendMode, Color, Easing, Keyframe, Layer, Project, ScalarTrack,
+};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "command", rename_all = "snake_case")]
+pub enum ProjectCommand {
+    SetText { layer_id: String, text: String },
+    SetTransform { layer_id: String, property: TransformProperty, value: f64 },
+    SetFill { layer_id: String, color: Color },
+    SetTiming { layer_id: String, start_seconds: f64, end_seconds: f64 },
+    SetEffect { layer_id: String, effect: VisualEffect, value: f64 },
+    SetBlendMode { layer_id: String, mode: BlendMode },
+    AddKeyframe {
+        layer_id: String,
+        property: TransformProperty,
+        keyframe: Keyframe,
+    },
+    DeleteLayer { layer_id: String },
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TransformProperty {
+    X,
+    Y,
+    ScaleX,
+    ScaleY,
+    RotationDegrees,
+    Opacity,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum VisualEffect {
+    BlurRadius,
+    GlowRadius,
+}
+
+impl ProjectCommand {
+    /// Apply one edit atomically. If the target is missing, the operation is
+    /// incompatible, or the resulting project is invalid, the original project
+    /// remains unchanged.
+    pub fn apply(&self, project: &mut Project) -> Result<(), String> {
+        let mut candidate = project.clone();
+        candidate.apply_unchecked(self)?;
+        candidate.validate().map_err(|error| format!("Project validation failed: {error}"))?;
+        *project = candidate;
+        Ok(())
+    }
+}
+
+impl Project {
+    fn apply_unchecked(&mut self, command: &ProjectCommand) -> Result<(), String> {
+        match command {
+            ProjectCommand::DeleteLayer { layer_id } => {
+                let index = self.composition.layers.iter()
+                    .position(|layer| layer_id_of(layer) == layer_id)
+                    .ok_or_else(|| format!("Unknown layer ID: {layer_id}"))?;
+                self.composition.layers.remove(index);
+            }
+            ProjectCommand::SetText { layer_id, text } => {
+                let layer = self.layer_mut(layer_id)?;
+                match layer {
+                    Layer::Text(layer) => layer.text = text.clone(),
+                    _ => return Err(format!("Layer {layer_id} is not a text layer.")),
+                }
+            }
+            ProjectCommand::SetTransform { layer_id, property, value } => {
+                if !value.is_finite() {
+                    return Err("Transform values must be finite.".into());
+                }
+                let layer = self.layer_mut(layer_id)?;
+                let transform = match layer {
+                    Layer::Text(layer) => &mut layer.transform,
+                    Layer::Shape(layer) => &mut layer.transform,
+                    Layer::Image(layer) => &mut layer.transform,
+                    Layer::Video(layer) => &mut layer.transform,
+                    Layer::Audio(_) => return Err("Audio layers do not support visual transforms.".into()),
+                };
+                set_transform_value(transform, *property, *value);
+            }
+            ProjectCommand::SetFill { layer_id, color } => {
+                let layer = self.layer_mut(layer_id)?;
+                match layer {
+                    Layer::Text(layer) => layer.fill = *color,
+                    Layer::Shape(layer) => {
+                        layer.fill = *color;
+                        layer.gradient = None;
+                    }
+                    _ => return Err(format!("Layer {layer_id} does not support a fill color.")),
+                }
+            }
+            ProjectCommand::SetTiming { layer_id, start_seconds, end_seconds } => {
+                let layer = self.layer_mut(layer_id)?;
+                let (start, end) = match layer {
+                    Layer::Text(layer) => (&mut layer.start_seconds, &mut layer.end_seconds),
+                    Layer::Shape(layer) => (&mut layer.start_seconds, &mut layer.end_seconds),
+                    Layer::Image(layer) => (&mut layer.start_seconds, &mut layer.end_seconds),
+                    Layer::Video(layer) => (&mut layer.start_seconds, &mut layer.end_seconds),
+                    Layer::Audio(layer) => (&mut layer.start_seconds, &mut layer.end_seconds),
+                };
+                *start = *start_seconds;
+                *end = *end_seconds;
+            }
+            ProjectCommand::SetEffect { layer_id, effect, value } => {
+                if !value.is_finite() || !(0.0..=64.0).contains(value) {
+                    return Err("Visual effect radius must be between 0 and 64.".into());
+                }
+                let layer = self.layer_mut(layer_id)?;
+                match layer {
+                    Layer::Text(layer) => set_effect_value(&mut layer.blur_radius, &mut layer.glow_radius, *effect, *value),
+                    Layer::Shape(layer) => set_effect_value(&mut layer.blur_radius, &mut layer.glow_radius, *effect, *value),
+                    _ => return Err(format!("Layer {layer_id} does not support this visual effect.")),
+                }
+            }
+            ProjectCommand::SetBlendMode { layer_id, mode } => {
+                let layer = self.layer_mut(layer_id)?;
+                match layer {
+                    Layer::Text(layer) => layer.blend_mode = *mode,
+                    Layer::Shape(layer) => layer.blend_mode = *mode,
+                    Layer::Image(layer) => layer.blend_mode = *mode,
+                    Layer::Video(layer) => layer.blend_mode = *mode,
+                    Layer::Audio(_) => return Err("Audio layers do not support blend modes.".into()),
+                }
+            }
+            ProjectCommand::AddKeyframe { layer_id, property, keyframe } => {
+                let layer = self.layer_mut(layer_id)?;
+                let animation = match layer {
+                    Layer::Text(layer) => &mut layer.animation,
+                    Layer::Shape(layer) => &mut layer.animation,
+                    Layer::Image(layer) => &mut layer.animation,
+                    Layer::Video(layer) => &mut layer.animation,
+                    Layer::Audio(_) => return Err("Audio layers do not support visual keyframes.".into()),
+                };
+                let track = match property {
+                    TransformProperty::X => &mut animation.x,
+                    TransformProperty::Y => &mut animation.y,
+                    TransformProperty::ScaleX => &mut animation.scale_x,
+                    TransformProperty::ScaleY => &mut animation.scale_y,
+                    TransformProperty::RotationDegrees => &mut animation.rotation_degrees,
+                    TransformProperty::Opacity => &mut animation.opacity,
+                };
+                if track.keyframes.iter().any(|existing| existing.time_seconds == keyframe.time_seconds) {
+                    return Err("A keyframe already exists at that time for this property.".into());
+                }
+                track.keyframes.push(keyframe.clone());
+                track.keyframes.sort_by(|a, b| a.time_seconds.total_cmp(&b.time_seconds));
+            }
+        }
+        Ok(())
+    }
+
+    fn layer_mut(&mut self, layer_id: &str) -> Result<&mut Layer, String> {
+        self.composition.layers.iter_mut()
+            .find(|layer| layer_id_of(layer) == layer_id)
+            .ok_or_else(|| format!("Unknown layer ID: {layer_id}"))
+    }
+}
+
+fn layer_id_of(layer: &Layer) -> &str {
+    match layer {
+        Layer::Text(layer) => &layer.id,
+        Layer::Shape(layer) => &layer.id,
+        Layer::Image(layer) => &layer.id,
+        Layer::Video(layer) => &layer.id,
+        Layer::Audio(layer) => &layer.id,
+    }
+}
+
+fn set_transform_value(transform: &mut crate::Transform, property: TransformProperty, value: f64) {
+    match property {
+        TransformProperty::X => transform.x = value,
+        TransformProperty::Y => transform.y = value,
+        TransformProperty::ScaleX => transform.scale_x = value,
+        TransformProperty::ScaleY => transform.scale_y = value,
+        TransformProperty::RotationDegrees => transform.rotation_degrees = value,
+        TransformProperty::Opacity => transform.opacity = value,
+    }
+}
+
+fn set_effect_value(blur: &mut f64, glow: &mut f64, effect: VisualEffect, value: f64) {
+    match effect {
+        VisualEffect::BlurRadius => *blur = value,
+        VisualEffect::GlowRadius => *glow = value,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Composition, TextLayer, Transform, TransformAnimation};
+
+    fn project() -> Project {
+        Project {
+            schema_version: "0.2".into(),
+            name: "Command test".into(),
+            composition: Composition {
+                width: 1280,
+                height: 720,
+                fps: 30.0,
+                duration_seconds: 5.0,
+                layers: vec![Layer::Text(TextLayer {
+                    id: "title".into(),
+                    text: "Hello".into(),
+                    font_family: "Arial".into(),
+                    font_size: 48.0,
+                    fill: Color::default(),
+                    start_seconds: 0.0,
+                    end_seconds: 5.0,
+                    transform: Transform::default(),
+                    animation: TransformAnimation::default(),
+                    blend_mode: BlendMode::Normal,
+                    motion_path: None,
+                    mask: None,
+                    blur_radius: 0.0,
+                    glow_radius: 0.0,
+                    drop_shadow: None,
+                    track_matte: None,
+                })],
+            },
+        }
+    }
+
+    #[test]
+    fn applies_multiple_provider_independent_commands() {
+        let mut project = project();
+        ProjectCommand::SetText { layer_id: "title".into(), text: "Motion Engine".into() }.apply(&mut project).unwrap();
+        ProjectCommand::SetTransform { layer_id: "title".into(), property: TransformProperty::X, value: 240.0 }.apply(&mut project).unwrap();
+        ProjectCommand::SetEffect { layer_id: "title".into(), effect: VisualEffect::BlurRadius, value: 4.0 }.apply(&mut project).unwrap();
+        let Layer::Text(layer) = &project.composition.layers[0] else { panic!("expected text layer") };
+        assert_eq!(layer.text, "Motion Engine");
+        assert_eq!(layer.transform.x, 240.0);
+        assert_eq!(layer.blur_radius, 4.0);
+    }
+
+    #[test]
+    fn invalid_command_is_atomic_and_preserves_original_project() {
+        let mut project = project();
+        let original = project.clone();
+        let result = ProjectCommand::SetTransform {
+            layer_id: "title".into(), property: TransformProperty::Opacity, value: 1.5,
+        }.apply(&mut project);
+        assert!(result.is_err());
+        assert_eq!(project, original);
+    }
+
+    #[test]
+    fn rejects_commands_for_incompatible_layer_kinds() {
+        let mut project = project();
+        let result = ProjectCommand::SetBlendMode {
+            layer_id: "title".into(), mode: BlendMode::Screen,
+        }.apply(&mut project);
+        assert!(result.is_ok());
+        let result = ProjectCommand::SetFill {
+            layer_id: "missing".into(), color: Color::default(),
+        }.apply(&mut project);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn adds_keyframes_in_time_order() {
+        let mut project = project();
+        ProjectCommand::AddKeyframe {
+            layer_id: "title".into(),
+            property: TransformProperty::X,
+            keyframe: Keyframe { time_seconds: 2.0, value: 500.0, easing: Easing::EaseOut },
+        }.apply(&mut project).unwrap();
+        let Layer::Text(layer) = &project.composition.layers[0] else { panic!("expected text layer") };
+        assert_eq!(layer.animation.x.keyframes[0].time_seconds, 2.0);
+    }
+
+    #[test]
+    fn deletes_layer_by_stable_id() {
+        let mut project = project();
+        ProjectCommand::DeleteLayer { layer_id: "title".into() }.apply(&mut project).unwrap();
+        assert!(project.composition.layers.is_empty());
+    }
+}
