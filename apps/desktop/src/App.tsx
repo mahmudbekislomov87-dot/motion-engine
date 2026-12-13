@@ -139,6 +139,15 @@ function App() {
     } catch (error) { setProjectMessage(String(error)); }
   };
 
+  const removeMedia = async (asset: MediaAsset) => {
+    if (!projectPath) return;
+    try {
+      const assets = await invoke<MediaAsset[]>("delete_project_media", { assetId: asset.id, projectPath });
+      setMediaAssets(assets);
+      setProjectMessage(`Removed ${asset.name} from this project`);
+    } catch (error) { setProjectMessage(String(error)); }
+  };
+
   const formatBytes = (bytes: number) => {
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -389,7 +398,7 @@ function App() {
           {activePanel === "media" && <section className="panel-content">
             <div className="section-heading"><span>PROJECT MEDIA · {mediaAssets.length}</span><button type="button" className="small-plus" aria-label="Import media" onClick={importMedia}>+</button></div>
             {!mediaAssets.length ? <div className="empty-media"><div className="upload-icon">↑</div><b>Import your media</b><span>Images, video, audio and fonts are copied into a project asset folder.</span><button type="button" className="outline-button" onClick={importMedia}>Import files</button></div> :
-              <div className="media-list">{mediaAssets.map((asset) => <div className="media-item" key={asset.id}><span className={`media-kind ${asset.kind}`}>{asset.kind === "image" ? "IMG" : asset.kind === "video" ? "VID" : asset.kind === "audio" ? "AUD" : "FNT"}</span><span className="media-meta"><b title={asset.name}>{asset.name}</b><small>{asset.kind.toUpperCase()} · {formatBytes(asset.size_bytes)}</small></span></div>)}</div>}
+              <div className="media-list">{mediaAssets.map((asset) => <div className="media-item" key={asset.id}><span className={`media-kind ${asset.kind}`}>{asset.kind === "image" ? "IMG" : asset.kind === "video" ? "VID" : asset.kind === "audio" ? "AUD" : "FNT"}</span><span className="media-meta"><b title={asset.name}>{asset.name}</b><small>{asset.kind.toUpperCase()} · {formatBytes(asset.size_bytes)}</small></span><button type="button" className="media-remove" title={`Remove ${asset.name}`} aria-label={`Remove ${asset.name}`} onClick={() => removeMedia(asset)}>×</button></div>)}</div>}
             <button type="button" className="outline-button media-import-more" onClick={importMedia}>＋ Import more media</button>
           </section>}
           {activePanel === "effects" && <section className="panel-content"><div className="section-heading">EFFECT LIBRARY</div><p className="muted small">The native effect system is being connected.</p></section>}
