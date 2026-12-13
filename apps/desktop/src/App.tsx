@@ -88,6 +88,13 @@ function App() {
     try { await invoke<boolean>("remove_render_job", { jobId }); setRenderJobs(await invoke<RenderJob[]>("list_render_jobs")); }
     catch (error) { setProjectMessage(String(error)); }
   };
+  const requeueRender = async (jobId: string) => {
+    try {
+      const nextId = await invoke<string>("requeue_render_job", { jobId });
+      setRenderJobs(await invoke<RenderJob[]>("list_render_jobs"));
+      setProjectMessage(`Render requeued from frame 1: ${nextId}`);
+    } catch (error) { setProjectMessage(String(error)); }
+  };
 
   const commitProject = (next: string) => {
     setUndoStack((stack) => [...stack.slice(-49), projectJson]);
@@ -730,6 +737,7 @@ function App() {
               <div className="render-job-actions">
                 {job.status === "queued" && <><button type="button" title="Move up" onClick={() => void moveRender(job.id, -1)}>↑</button><button type="button" title="Move down" onClick={() => void moveRender(job.id, 1)}>↓</button></>}
                 {["queued", "running"].includes(job.status) && <button type="button" onClick={() => void cancelRender(job.id)}>Cancel</button>}
+                {["failed", "cancelled", "interrupted"].includes(job.status) && <button type="button" title="Requeue from frame 1" onClick={() => void requeueRender(job.id)}>Requeue</button>}
                 {["completed", "failed", "cancelled", "interrupted"].includes(job.status) && <button type="button" title="Remove job" onClick={() => void removeRender(job.id)}>×</button>}
               </div>
             </div>
