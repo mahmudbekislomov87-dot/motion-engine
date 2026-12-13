@@ -114,7 +114,7 @@ pub fn render_frame_with_assets(
     project: &Project,
     time_seconds: f64,
     font_path: &Path,
-    image_cache: &HashMap<String, DecodedImage>,
+    asset_root: Option<&Path>,
     options: RenderOptions,
 ) -> Result<Vec<u8>, RenderError> {
     project.validate()?;
@@ -136,7 +136,7 @@ fn render_frame_with_font(
     project: &Project,
     time_seconds: f64,
     font: &Font,
-    asset_root: Option<&Path>,
+    image_cache: &HashMap<String, DecodedImage>,
     options: RenderOptions,
 ) -> Result<Vec<u8>, RenderError> {
     let width = project.composition.width as usize;
