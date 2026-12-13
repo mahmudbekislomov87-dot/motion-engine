@@ -13,37 +13,42 @@ Provide professional motion-design capabilities: scene composition, 2D and 3D gr
 - **Rust Core** — portable scene data, 2D layers, transform animation, validation.
 - **CPU 2D Renderer** — initial PNG frame rendering and FFmpeg-backed MP4 export for text, rectangles, and ellipses.
 - **Python MCP Server** — exposes engine capabilities to Claude and other MCP-compatible agents.
-- **Python SDK** — developer interface for automation and integrations.
-- **REST API** — optional interface for external applications and agents.
+- **Python SDK** — planned developer interface for automation and integrations.
+- **REST API** — planned interface for external applications and agents.
 - **Media integrations** — FFmpeg for media I/O and Blender for selected 3D workflows, respecting their respective licenses.
 
-The engine is independent of any AI provider. Claude, GPT, Gemini, and other systems can use it through compatible adapters. The MCP server exposes local project creation, text/shape editing, transform and keyframe editing, validation, PNG preview, and MP4 rendering tools.
+The engine is independent of any AI provider. Claude, GPT, Gemini, and other systems can use it through compatible adapters.
 
 ## Current implementation
 
 - Versioned project data model (schema 0.2)
-- Text and basic geometric shape layers
+- Text, rectangle, and ellipse layers
 - 2D transforms: position, scale, rotation, opacity
 - Scalar keyframe tracks with Linear, Ease In, Ease Out, and Ease In Out interpolation
-- Timeline validation and transform evaluation
-- Rust unit tests for interpolation, validation, and JSON serialization
+- Composition layer ordering
+- Project validation and atomic JSON writes in the MCP layer
+- MCP tools for project creation, layer editing, transform/keyframe changes, validation, PNG preview, and MP4 export
+- Workspace-restricted file paths and explicit overwrite controls
+- Rust and Python CI workflows
 
-Basic CPU frame rendering and local FFmpeg MP4 export are implemented. The MCP scene-editing bridge and single-frame preview workflow are now implemented in the prototype; end-to-end builds and CI verification are tracked separately.
+The renderer is an early CPU-based 2D prototype. It is not yet a full professional editor or an After Effects replacement. Audio, masks, gradients, blend modes, motion blur, GPU acceleration, advanced typography, 3D, and VFX are not implemented yet. The complete Claude-local-MCP workflow has not yet been manually verified.
 
-## MVP target
+## Development priorities
 
-1. Finalize the portable scene/project format.
-2. Add shape and text rendering for preview.
-3. Export a short video through a media backend.
-4. Expose validated create/edit/preview/render operations through MCP.
-5. Expand into advanced 2D, 3D, VFX, compositing, audio, and professional rendering.
+1. Unify project validation so Rust remains the authoritative schema implementation.
+2. Verify the complete MCP workflow from Claude.
+3. Add Bezier motion paths and richer animation controls.
+4. Build a compositing foundation for gradients, masks, blend modes, and effects.
+5. Expand into 3D, audio, and production rendering.
 
 ## Repository layout
 
 ```text
-crates/motion-core/   Rust scene and animation foundation
-python/motion_mcp/    MCP integration
-docs/                 Architecture, format, and roadmap
+crates/motion-core/      Rust scene and animation foundation
+crates/motion-renderer/  CPU frame renderer and MP4 export
+python/motion_mcp/       MCP integration
+python/tests/            MCP validation and safety tests
+docs/                    Architecture, format, and roadmap
 ```
 
 ## License
