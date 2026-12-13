@@ -1249,6 +1249,30 @@ mod tests {
     }
 
     #[test]
+    fn audio_filter_graph_applies_trim_volume_fades_delay_and_speed() {
+        let clip = AudioLayer {
+            id: "music".into(), source: "Project.assets/music.wav".into(),
+            start_seconds: 1.25, end_seconds: 5.25, source_in_seconds: 2.0,
+            volume: 0.5, playback_rate: 1.5, fade_in_seconds: 0.25, fade_out_seconds: 0.75,
+        };
+        let graph = build_audio_filter_graph(&[( &clip, PathBuf::from("music.wav") )]).unwrap();
+        assert!(graph.contains("atrim=start=2.000000:duration=6.000000"));
+        assert!(graph.contains("atempo=1.500000"));
+        assert!(graph.contains("volume=0.500000"));
+        assert!(graph.contains("afade=t=in:st=0:d=0.250000"));
+        assert!(graph.contains("afade=t=out:st=3.250000:d=0.750000"));
+        assert!(graph.contains("adelay=1250:all=1"));
+        assert!(graph.contains("amix=inputs=1"));
+    }
+
+    #[test]
+    fn audio_tempo_chain_stays_within_ffmpeg_filter_limits() {
+        assert_eq!(atempo_filters(1.0), "atempo=1.000000");
+        assert_eq!(atempo_filters(4.0), "atempo=2.0,atempo=2.000000");
+        assert_eq!(atempo_filters(0.25), "atempo=0.5,atempo=0.500000");
+    }
+
+    #[test]
     fn draws_image_pixels_with_layer_transform_and_opacity() {
         let source = vec![255_u8, 0, 0, 255];
         let mut target = vec![0_u8; 4];
