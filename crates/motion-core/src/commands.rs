@@ -17,6 +17,8 @@ pub enum ProjectCommand {
     AddTextLayer { layer: TextLayer },
     AddShapeLayer { layer: ShapeLayer },
     SetText { layer_id: String, text: String },
+    SetTextFontSize { layer_id: String, font_size: f64 },
+    SetShapeDimensions { layer_id: String, width: f64, height: f64 },
     SetTransform { layer_id: String, property: TransformProperty, value: f64 },
     SetFill { layer_id: String, color: Color },
     SetTiming { layer_id: String, start_seconds: f64, end_seconds: f64 },
@@ -105,6 +107,27 @@ impl Project {
                 match layer {
                     Layer::Text(layer) => layer.text = text.clone(),
                     _ => return Err(format!("Layer {layer_id} is not a text layer.")),
+                }
+            }
+            ProjectCommand::SetTextFontSize { layer_id, font_size } => {
+                if !font_size.is_finite() || !(1.0..=512.0).contains(font_size) {
+                    return Err("Text font size must be between 1 and 512.".into());
+                }
+                let layer = self.layer_mut(layer_id)?;
+                match layer {
+                    Layer::Text(layer) => layer.font_size = *font_size,
+                    _ => return Err(format!("Layer {layer_id} is not a text layer.")),
+                }
+            }
+            ProjectCommand::SetShapeDimensions { layer_id, width, height } => {
+                if !width.is_finite() || !height.is_finite()
+                    || *width <= 0.0 || *height <= 0.0 || *width > 16384.0 || *height > 16384.0 {
+                    return Err("Shape dimensions must be finite, positive, and no larger than 16384.".into());
+                }
+                let layer = self.layer_mut(layer_id)?;
+                match layer {
+                    Layer::Shape(layer) => { layer.width = *width; layer.height = *height; }
+                    _ => return Err(format!("Layer {layer_id} is not a shape layer.")),
                 }
             }
             ProjectCommand::SetTransform { layer_id, property, value } => {
@@ -377,6 +400,28 @@ mod tests {
         let mut project = project();
         ProjectCommand::DeleteLayer { layer_id: "title".into() }.apply(&mut project).unwrap();
         assert!(project.composition.layers.is_empty());
+    }
+
+    #[test]
+    fn updates_text_font_size_and_shape_dimensions_through_commands() {
+        let mut project = project();
+        ProjectCommand::SetTextFontSize {
+            layer_id: "title".into(), font_size: 96.0,
+        }.apply(&mut project).unwrap();
+        project.composition.layers.push(Layer::Shape(crate::ShapeLayer {
+            id: "box".into(), shape: crate::ShapeKind::Rectangle, width: 100.0, height: 80.0,
+            fill: Color::default(), gradient: None, start_seconds: 0.0, end_seconds: 5.0,
+            transform: Transform::default(), animation: TransformAnimation::default(),
+            blend_mode: BlendMode::Normal, motion_path: None, mask: None,
+            blur_radius: 0.0, glow_radius: 0.0, drop_shadow: None, track_matte: None,
+        }));
+        ProjectCommand::SetShapeDimensions {
+            layer_id: "box".into(), width: 640.0, height: 360.0,
+        }.apply(&mut project).unwrap();
+        let Layer::Text(text) = &project.composition.layers[0] else { panic!("expected text layer") };
+        let Layer::Shape(shape) = &project.composition.layers[1] else { panic!("expected shape layer") };
+        assert_eq!(text.font_size, 96.0);
+        assert_eq!((shape.width, shape.height), (640.0, 360.0));
     }
 
     #[test]
